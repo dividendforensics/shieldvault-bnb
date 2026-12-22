@@ -1,4 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  ensureAnomaWasmReady,
+  inspectOfficialPayAddress,
+  signBatchWithArmWasm,
+  type AnomaWasmStatus,
+  type ArmAuthorizationResult,
+} from "./core/anomaAdapter";
 import {
   buildPublicObserverView,
   createShieldedBatch,
@@ -71,14 +78,52 @@ export default function App() {
   const [shieldError, setShieldError] = useState<string | null>(null);
   const [batchNonce, setBatchNonce] = useState<string>("genesis-bnb97-2026-v2");
   const [selectedTreeLeaf, setSelectedTreeLeaf] = useState<number>(0);
+  const [anomaWasm, setAnomaWasm] = useState<AnomaWasmStatus>({
+    ready: false,
+    sdkVersion: "2.0.1",
+    armBindingsVersion: "2.0.0",
+    initMs: 0,
+  });
+  const [inspectedAddr, setInspectedAddr] = useState<string>("");
+  const [armAuth, setArmAuth] = useState<ArmAuthorizationResult | null>(null);
 
   const [batch, setBatch] = useState<ShieldedBatch>(() =>
     buildBatchFromDrafts(
       PRESETS[0].label,
       PRESETS[0].budgetUsdt,
       PRESETS[0].recipients,
-      "genesis-bnb97-2026-v2"
+      "genesis-bnb97-2026-v3"
     )
+  );
+
+  useEffect(() => {
+    let active = true;
+    ensureAnomaWasmReady().then((status) => {
+      if (!active) return;
+      setAnomaWasm(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setInspectedAddr(batch.notes[0]?.payAddress ?? "");
+  }, [batch.batchId]);
+
+  useEffect(() => {
+    if (!anomaWasm.ready) return;
+    try {
+      const signed = signBatchWithArmWasm(batch.merkleTree.root, batch.batchId);
+      setArmAuth(signed);
+    } catch {
+      setArmAuth(null);
+    }
+  }, [anomaWasm.ready, batch.batchId, batch.merkleTree.root]);
+
+  const payAddressReport = useMemo(
+    () => inspectOfficialPayAddress(inspectedAddr || batch.notes[0]?.payAddress || ""),
+    [inspectedAddr, batch.notes]
   );
 
   // Tab 2: Spend & Red-Team state
@@ -279,15 +324,27 @@ export default function App() {
           <img src="./vault-logo.png" alt="ShieldVault BNB Logo" className="brand-logo" />
           <div>
             <div className="brand-name">
-              ShieldVault BNB v2.0
-              <span className="brand-tag">secp256k1 Pedersen NIZK</span>
+              ShieldVault BNB v3.0
+              <span className="brand-tag">Official AnomaPay SDK 2.0.1</span>
             </div>
             <div className="brand-sub">
-              Confidential Multi-Recipient Payroll, AnomaPay UX &amp; Selective-Disclosure Auditing
+              Real ARM Rust-WASM · 135B Pay-Addresses · secp256k1 Pedersen NIZK · 5-Check EC Audit
             </div>
           </div>
         </div>
         <div className="topbar-right">
+          <span
+            className="proof-pill"
+            style={
+              anomaWasm.ready
+                ? undefined
+                : { borderColor: "var(--border-gold)", color: "var(--gold)", background: "var(--gold-bg)" }
+            }
+          >
+            {anomaWasm.ready
+              ? `Anoma ARM WASM v${anomaWasm.sdkVersion} READY`
+              : "Loading Anoma ARM WASM..."}
+          </span>
           <span className="proof-pill">Z3 {z3ProofReport.status}</span>
           <span className="proof-pill" style={{ borderColor: "var(--border-gold)", color: "var(--gold)", background: "var(--gold-bg)" }}>
             TS ≡ Python Oracle
@@ -596,6 +653,137 @@ export default function App() {
             selectedLeafIndex={selectedTreeLeaf}
             onSelectLeaf={setSelectedTreeLeaf}
           />
+
+          {/* Official @anomaorg/anoma-app-sdk@2.0.1 135-Byte Address Decoder & ARM Rust-WASM Authorization */}
+          <section className="panel" style={{ marginTop: 16 }}>
+            <div className="panel-header">
+              <div>
+                <h2 className="panel-title">
+                  Official AnomaPay 135-Byte Address Decoder &amp; ARM Rust-WASM Authorization
+                </h2>
+                <p className="panel-subtitle">
+                  Powered by real <code>@anomaorg/anoma-app-sdk@2.0.1</code> and{" "}
+                  <code>@anomaorg/arm-bindings@2.0.0</code> Rust WebAssembly (536 KB). Base58 +
+                  CRC32 validated in real time.
+                </p>
+              </div>
+              <span className={`badge ${payAddressReport.valid ? "badge-emerald" : "badge-crimson"}`}>
+                {payAddressReport.valid
+                  ? `CRC32 VALID · ${payAddressReport.totalBytes} BYTES`
+                  : "CRC32 INVALID"}
+              </span>
+            </div>
+
+            <div className="btn-row" style={{ marginBottom: 12 }}>
+              <input
+                className="input mono"
+                style={{ flex: 1, minWidth: 260 }}
+                value={inspectedAddr}
+                onChange={(e) => setInspectedAddr(e.target.value)}
+                aria-label="Inspect Anoma Pay Address"
+              />
+              <button
+                type="button"
+                className="danger-btn"
+                onClick={() => {
+                  const base = inspectedAddr || batch.notes[0].payAddress;
+                  const last = base[base.length - 1];
+                  setInspectedAddr(base.slice(0, -1) + (last === "A" ? "B" : "A"));
+                }}
+              >
+                Tamper 1 Char (CRC32)
+              </button>
+              <button
+                type="button"
+                className="ghost-btn"
+                onClick={() => setInspectedAddr(batch.notes[0].payAddress)}
+              >
+                Restore Valid
+              </button>
+            </div>
+
+            <div className="split-2">
+              <div className={`subcard ${payAddressReport.valid ? "verified-card" : "alert-card"}`}>
+                <div className="subcard-head">
+                  <strong>Decoded 135-Byte Official Pay Address</strong>
+                  <span className="badge badge-slate">33+33+33+32+4 B</span>
+                </div>
+                {payAddressReport.valid ? (
+                  <>
+                    <div className="kv-row">
+                      <span className="kv-key">Authority PK (33B)</span>
+                      <span className="kv-val">{shortHex(payAddressReport.authorityPkHex, 12, 8)}</span>
+                    </div>
+                    <div className="kv-row">
+                      <span className="kv-key">Discovery PK (33B)</span>
+                      <span className="kv-val">{shortHex(payAddressReport.discoveryPkHex, 12, 8)}</span>
+                    </div>
+                    <div className="kv-row">
+                      <span className="kv-key">Encryption PK (33B)</span>
+                      <span className="kv-val">{shortHex(payAddressReport.encryptionPkHex, 12, 8)}</span>
+                    </div>
+                    <div className="kv-row">
+                      <span className="kv-key">Nullifier Key Commit (32B)</span>
+                      <span className="kv-val">
+                        {shortHex(payAddressReport.nullifierKeyCommitmentHex, 12, 8)}
+                      </span>
+                    </div>
+                    <div className="kv-row">
+                      <span className="kv-key">CRC32 Checksum (4B)</span>
+                      <span className="kv-val" style={{ color: "var(--emerald)" }}>
+                        0x{payAddressReport.crc32Hex}
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="status-banner err">{payAddressReport.error}</div>
+                )}
+              </div>
+
+              <div className="subcard verified-card">
+                <div className="subcard-head">
+                  <strong>Live ARM Rust-WASM Authorization</strong>
+                  <span className="badge badge-gold">
+                    {anomaWasm.ready ? `WASM ${anomaWasm.initMs.toFixed(1)} ms` : "INITIALIZING"}
+                  </span>
+                </div>
+                {armAuth ? (
+                  <>
+                    <div className="kv-row">
+                      <span className="kv-key">Signing Domain</span>
+                      <span className="kv-val">{armAuth.domain}</span>
+                    </div>
+                    <div className="kv-row">
+                      <span className="kv-key">calculateLabelRef (Forwarder, USDT)</span>
+                      <span className="kv-val">{shortHex(armAuth.labelRefHex, 12, 8)}</span>
+                    </div>
+                    <div className="kv-row">
+                      <span className="kv-key">ActionTree Digest (Merkle Root)</span>
+                      <span className="kv-val">{shortHex(armAuth.actionDigestHex, 12, 8)}</span>
+                    </div>
+                    <div className="kv-row">
+                      <span className="kv-key">ARM Auth Signature ({armAuth.signatureBytes}B)</span>
+                      <span className="kv-val" style={{ color: "var(--gold)" }}>
+                        {shortHex(armAuth.signatureHex, 12, 8)}
+                      </span>
+                    </div>
+                    <div className="kv-row">
+                      <span className="kv-key">Rust-WASM Sign Latency</span>
+                      <span className="kv-val" style={{ color: "var(--emerald)" }}>
+                        {armAuth.execMs.toFixed(2)} ms
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="status-banner warn">
+                    {anomaWasm.error
+                      ? `WASM init error: ${anomaWasm.error}`
+                      : "Initializing official @anomaorg/arm-bindings Rust-WASM binary..."}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
         </>
       )}
 

@@ -17,12 +17,12 @@ import {
 } from "../src/core/shieldEngine";
 
 describe("ShieldVault BNB — Cryptographic & Privacy Engine", () => {
-  it("encodes and validates AnomaPay pay-addresses deterministically", () => {
+  it("encodes and validates official 135-byte Base58+CRC32 AnomaPay addresses deterministically", () => {
     const addr = encodePayAddress("Elena Park", "abcdef0123456789");
-    expect(addr.startsWith("anomapay:bnb97:pv1_")).toBe(true);
+    expect(addr.length).toBeGreaterThan(160);
     expect(validatePayAddress(addr)).toBe(true);
-    // Flip last character -> checksum failure
-    const corrupted = addr.slice(0, -1) + (addr.endsWith("0") ? "1" : "0");
+    // Flip last character -> CRC32 checksum failure
+    const corrupted = addr.slice(0, -1) + (addr.endsWith("A") ? "B" : "A");
     expect(validatePayAddress(corrupted)).toBe(false);
   });
 

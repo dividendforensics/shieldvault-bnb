@@ -31,16 +31,16 @@ for d in (SHOT_DIR, VIDEO_DIR, WORK_DIR):
 NARRATION_CHAPTERS = [
     (
         "c1_intro",
-        "Welcome to ShieldVault BNB version two, built fresh for the BNB Chain Privacy Hackathon AnomaPay track. "
-        "It pairs real secp256k1 Pedersen commitments and Fiat-Shamir Schnorr zero-knowledge proofs with clean compliance.",
-        "01  OVERVIEW  |  ShieldVault BNB v2.0 · Real secp256k1 Pedersen NIZK",
+        "Welcome to ShieldVault BNB version three, built fresh for the BNB Chain Privacy Hackathon AnomaPay track. "
+        "It runs the official AnomaPay SDK two-zero-one and Rust WebAssembly bindings live in your browser.",
+        "01  OVERVIEW  |  ShieldVault BNB v3.0 · Official AnomaPay Rust-WASM SDK",
     ),
     (
         "c2_shield",
-        "In the Shielded Payroll Studio, each payout becomes a thirty-three-byte compressed elliptic-curve point "
-        "with a live homomorphic balance proof verifying total conservation in milliseconds while leaking zero salaries. "
-        "Click any leaf on the interactive SVG Merkle tree to trace its cryptographic inclusion path live.",
-        "02  PEDERSEN NIZK & MERKLE TREE  |  0 Leaked Salaries on BscScan",
+        "Each recipient uses an official one-hundred-thirty-five-byte Base58 and CRC32 Anoma Pay Address, "
+        "paired with real secp256k1 Pedersen commitments, a live Schnorr balance conservation proof, and "
+        "an interactive SVG Merkle tree signed by the real ARM Rust-WASM TokenTransferAuthorization domain.",
+        "02  ANOMA 135B & ARM WASM  |  Real Rust-WASM Signature & Pedersen NIZK",
     ),
     (
         "c3_redteam",
@@ -105,7 +105,7 @@ async def capture_qa_and_video(audio_info):
         page_qa.on("pageerror", lambda err: page_errors.append(str(err)))
 
         await page_qa.goto(LIVE_URL, wait_until="networkidle", timeout=60000)
-        await page_qa.wait_for_timeout(1200)
+        await page_qa.wait_for_timeout(2200)
 
         overflow = await page_qa.evaluate(
             "document.documentElement.scrollWidth > window.innerWidth"
@@ -113,11 +113,14 @@ async def capture_qa_and_video(audio_info):
         print(f"QA_OVERFLOW={overflow}")
 
         body_t1 = await page_qa.inner_text("body")
+        assert "Anoma ARM WASM v2.0.1 READY" in body_t1, f"Expected Anoma ARM WASM READY! Got snippet: {body_t1[:400]}"
+        assert "CRC32 VALID · 135 BYTES" in body_t1, "Expected 135-byte valid Anoma Pay Address!"
+        assert "TokenTransferAuthorization" in body_t1, "Expected live ARM signature domain!"
         assert "HOMOMORPHIC BALANCE NIZK [VERIFIED]" in body_t1, "Expected NIZK VERIFIED banner!"
         assert "TS ≡ Python Oracle" in body_t1, "Expected Oracle pill!"
 
-        # Screenshot 1: NIZK + Public X-Ray + Interactive Merkle Tree
-        await page_qa.evaluate("window.scrollTo(0, 620)")
+        # Screenshot 1: Official AnomaPay 135B Decoder + ARM Rust-WASM Signature
+        await page_qa.evaluate("window.scrollTo(0, 1480)")
         await page_qa.wait_for_timeout(450)
         await page_qa.screenshot(path=str(SHOT_DIR / "01-shield-payroll-xray.png"))
 

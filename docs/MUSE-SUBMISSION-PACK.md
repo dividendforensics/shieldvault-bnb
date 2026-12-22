@@ -1,4 +1,4 @@
-# Muse Submission Pack — ShieldVault BNB v2.0 (BNB Chain Privacy Hackathon)
+# Muse Submission Pack — ShieldVault BNB v3.0 (BNB Chain Privacy Hackathon)
 
 > **Zero Secrets Verified:** No API keys, tokens, `.env`, or personal data included.
 > **YouTube Angle Brackets Verified:** `YT_ANGLE_BRACKETS=0` (zero `<` or `>` characters in title or description).
@@ -8,8 +8,8 @@
 ## 13-Field Muse Submission Sheet
 
 1. **대회명 (Hackathon):** BNB Chain Privacy Hackathon (HackQuest · $65,000 Prize Pool · Deadline 2027-01-16 08:59 KST / 2027-01-15 23:59 UTC)
-2. **프로젝트명 (Project Name):** ShieldVault BNB v2.0
-3. **태그라인 (Tagline, 1 line EN):** Real secp256k1 Pedersen NIZK payroll, interactive Merkle proofs, Privacy Pools compliance, and 5-check selective-disclosure auditing on BNB Chain.
+2. **프로젝트명 (Project Name):** ShieldVault BNB v3.0
+3. **태그라인 (Tagline, 1 line EN):** Official AnomaPay Rust-WASM SDK 2.0.1, 135-byte CRC32 pay-addresses, real secp256k1 Pedersen NIZK payroll, and 5-check selective-disclosure auditing on BNB Chain.
 4. **카테고리/트랙 (Category / Track):** AnomaPay Track — "Onchain Privacy Made Easy" ($10,000) · Secondary compatibility: Privacy Pools Association-Set Compliance
 5. **공개 repo URL (Public Repo):** https://github.com/dividendforensics/shieldvault-bnb
 6. **라이브 데모 링크 (Live Demo URL):** https://dividendforensics.github.io/shieldvault-bnb/
@@ -69,21 +69,19 @@
 ## YouTube Title & Description (Strictly Zero Angle Brackets)
 
 **Title:**
-`ShieldVault BNB v2.0 - Real secp256k1 Pedersen NIZK Payroll on BNB Chain (Privacy Hackathon)`
+`ShieldVault BNB v3.0 - Official AnomaPay Rust-WASM SDK and secp256k1 Pedersen NIZK (BNB Privacy)`
 
 **Description:**
 ```
-ShieldVault BNB v2.0 is a grand-prize confidential payroll and compliance workbench built fresh for the BNB Chain Privacy Hackathon on HackQuest (AnomaPay Track x Privacy Pools Association Sets).
+ShieldVault BNB v3.0 is built fresh for the BNB Chain Privacy Hackathon on HackQuest (AnomaPay Track x Privacy Pools Association Sets), integrating the official @anomaorg/anoma-app-sdk 2.0.1 and @anomaorg/arm-bindings 2.0.0 Rust WebAssembly binary directly in the browser.
 
 Live Demo: https://dividendforensics.github.io/shieldvault-bnb/
 GitHub Repo: https://github.com/dividendforensics/shieldvault-bnb
 
 What You Will See in This Walkthrough:
-00:00 Obsidian Sovereign Vault v2.0 Overview and Live BSC Testnet 97 Status
-00:15 Shielded Payroll Studio with Real secp256k1 Pedersen NIZK Balance Conservation and Interactive SVG Merkle Tree
+00:00 Obsidian Sovereign Vault v3.0 with Live Anoma ARM WASM v2.0.1 Ready
+00:15 Official 135-Byte Base58 CRC32 Anoma Pay Address Decoder, Real secp256k1 Pedersen NIZK, and ARM TokenTransferAuthorization Signature
 00:34 Nullifier Double-Spend Attack Defense and Privacy Pools Association-Set Exclusion
 00:50 5-Check EC Selective-Disclosure Auditor (REDACTED Siblings and Double Forgery Caught)
 01:06 Z3 SMT 6 of 6 UNSAT Proofs, Python vs TypeScript Differential Oracle, and solc 0.8.24 Compiled Anchor Contract
-
-Built 100% fresh for the BNB Chain Privacy Hackathon. Zero external crypto mocks: pure BigInt secp256k1 Pedersen commitments, deterministic NUMS generator H, Fiat-Shamir Schnorr NIZK, independent Python differential oracle, 6 of 6 Z3 SMT proofs, and 2433-byte solc 0.8.24 EVM bytecode with 0 errors and 0 warnings.
 ```

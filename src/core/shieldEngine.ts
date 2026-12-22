@@ -1,3 +1,7 @@
+import {
+  deriveOfficialPayAddress,
+  isOfficialPayAddressValid,
+} from "./anomaAdapter";
 import { sha256 } from "./sha256";
 import {
   deriveBlindingScalar,
@@ -166,28 +170,16 @@ export function slugifyLabel(label: string): string {
   return clean || "recipient";
 }
 
+/**
+ * Official 135-byte Base58 + CRC32 Anoma Pay Address via @anomaorg/anoma-app-sdk@2.0.1.
+ */
 export function encodePayAddress(label: string, seedHex?: string): string {
-  const slug = slugifyLabel(label);
-  const material = seedHex ?? sha256(`ANOMAPAY_KEY_V1|${label}`);
-  const pubTag = material.slice(0, 10).toLowerCase();
-  const body = `bnb97:pv1_${slug}_${pubTag}`;
-  const checksum = sha256(`ANOMAPAY_CHK_V1|${body}`).slice(0, 8);
-  return `anomapay:${body}_${checksum}`;
+  const { payAddress } = deriveOfficialPayAddress(label, seedHex);
+  return payAddress;
 }
 
 export function validatePayAddress(addr: string): boolean {
-  const trimmed = addr.trim();
-  const prefix = "anomapay:";
-  if (!trimmed.startsWith(prefix)) return false;
-  const rest = trimmed.slice(prefix.length);
-  const lastUnderscore = rest.lastIndexOf("_");
-  if (lastUnderscore <= 0) return false;
-  const body = rest.slice(0, lastUnderscore);
-  const checksum = rest.slice(lastUnderscore + 1);
-  if (!/^bnb97:pv1_[a-z0-9]+_[a-f0-9]{10}$/.test(body)) return false;
-  if (!/^[a-f0-9]{8}$/.test(checksum)) return false;
-  const expected = sha256(`ANOMAPAY_CHK_V1|${body}`).slice(0, 8);
-  return checksum === expected;
+  return isOfficialPayAddressValid(addr);
 }
 
 export function parseUsdtToMicro(input: string): bigint {

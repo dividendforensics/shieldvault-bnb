@@ -13,8 +13,11 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@anomaorg/anoma-app-sdk": "^2.0.1",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "viem": "^2.53.1",
+    "zod": "^4.1.13"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

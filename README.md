@@ -1,6 +1,6 @@
-# ShieldVault BNB v2.0
+# ShieldVault BNB v3.0
 
-**Real `secp256k1` Pedersen Commitments, Fiat-Shamir Schnorr NIZK Balance Conservation, Interactive Merkle Proofs & 5-Check Selective-Disclosure Auditing on BNB Chain**
+**Official `@anomaorg/anoma-app-sdk@2.0.1` Rust-WASM, 135-Byte Anoma Pay Addresses, Real `secp256k1` Pedersen NIZK & 5-Check Selective-Disclosure Auditing on BNB Chain**
 
 Built fresh for the **BNB Chain Privacy Hackathon (HackQuest · Dec 2026–Jan 2027)** targeting the **AnomaPay Track ("Onchain Privacy Made Easy")** with **Privacy Pools Association-Set Compliance** and **BNB Smart Chain Testnet (Chain ID 97)** live RPC & compiled Solidity 0.8.24 deployment.
 
@@ -8,8 +8,9 @@ Built fresh for the **BNB Chain Privacy Hackathon (HackQuest · Dec 2026–Jan 2
 - **Repository:** https://github.com/dividendforensics/shieldvault-bnb
 - **Submission Pack:** [`docs/MUSE-SUBMISSION-PACK.md`](docs/MUSE-SUBMISSION-PACK.md)
 
-## Why ShieldVault BNB v2.0 Is Unrivaled
+## Why ShieldVault BNB v3.0 Is Unrivaled
 
+0. **Official AnomaPay Rust-WASM Integration (`src/core/anomaAdapter.ts`):** Runs the real **`@anomaorg/anoma-app-sdk@2.0.1`** + **`@anomaorg/arm-bindings@2.0.0`** (536 KB Rust WebAssembly binary) live in your browser with Vite's official `optimizeDeps.exclude` rule. Generates genuine **135-byte Base58 + CRC32 Anoma Pay Addresses** (`33B Authority PK | 33B Discovery PK | 33B Encryption PK | 32B Nullifier Key Commit | 4B CRC32`), decodes all 5 fields live with tamper detection, and executes real ARM `calculateLabelRef(Forwarder, USDT)` + `authorizeActions` (`TokenTransferAuthorization`) signatures!
 1. **Real `secp256k1` Homomorphic Pedersen Commitments (`src/core/zkPedersen.ts`):** Pure BigInt elliptic-curve arithmetic (zero external crypto libs) with a deterministic Nothing-Up-My-Sleeve (NUMS) generator `H = 026b7a1f...9978fc9`. Every shielded note computes `C_i = v_i·G + r_i·H` as a 33-byte compressed SEC1 point.
 2. **Real Fiat-Shamir Schnorr Balance Conservation NIZK:** Proves exact payroll conservation (`z·H == A + c·(sum(C_i) - V_total·G)`) in milliseconds directly in the browser with **0 individual salaries leaked**.
 3. **Cross-Language Differential Oracle (`verification/differential_oracle.py`):** An independent Python `secp256k1` implementation (zero shared code with TypeScript) re-derives NUMS `H`, every Pedersen commitment, the Merkle root, and the Schnorr NIZK equation, **matching 100% (`TS === PYTHON SECP256K1`)** and rejecting a forged `+1 micro-USDT` total.
