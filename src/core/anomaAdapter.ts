@@ -2,7 +2,7 @@
  * Official AnomaPay SDK v2.0.1 & ARM Rust-WASM v2.0.0 Adapter.
  *
  * Uses the real @anomaorg/anoma-app-sdk and @anomaorg/arm-bindings WASM module:
- * - 135-byte Base64URL + CRC32 Anoma Pay Address codec:
+ * - 135-byte Base58 + CRC32 Anoma Pay Address codec:
  *     Authority PK (33B) | Discovery PK (33B) | Encryption PK (33B) | Nullifier Key Commitment (32B) | CRC32 (4B)
  * - Real Rust-WASM ActionTree & AuthoritySigningKey.authorize("TokenTransferAuthorization", ...)
  * - Real calculateLabelRef(forwarderAddress, tokenAddress)
@@ -160,7 +160,7 @@ export function deriveKeyringFromLabel(label: string, seedOverride?: string): Us
 }
 
 /**
- * Produces a 100% real 135-byte CRC32 Base64URL Anoma Pay Address via official SDK.
+ * Produces a 100% real 135-byte CRC32 Base58 Anoma Pay Address via official SDK.
  */
 export function deriveOfficialPayAddress(label: string, seedOverride?: string): {
   payAddress: PayAddress;
@@ -223,7 +223,7 @@ export function inspectOfficialPayAddress(addr: string): DecodedPayAddressReport
       encryptionPkHex: "",
       nullifierKeyCommitmentHex: "",
       crc32Hex: "",
-      error: err instanceof Error ? err.message : "Invalid Base64URL Pay Address.",
+      error: err instanceof Error ? err.message : "Invalid Base58 Pay Address.",
     };
   }
 }

@@ -1154,8 +1154,10 @@ export default function App() {
 
       <footer className="footer">
         <div>
-          ShieldVault BNB v2.0 · Real secp256k1 Pedersen Commitments + Fiat-Shamir Schnorr NIZK +
-          Z3 6/6 UNSAT + Differential Python Oracle + solc 0.8.24 EVM Bytecode.
+          ShieldVault BNB v3.0 · Official @anomaorg/anoma-app-sdk@2.0.1 +
+          @anomaorg/arm-bindings@2.0.0 Rust-WASM · Real secp256k1 Pedersen Commitments +
+          Fiat-Shamir Schnorr NIZK + Z3 6/6 UNSAT + Differential Python Oracle + solc 0.8.24 EVM
+          Bytecode.
         </div>
         <div>AnomaPay UX × Privacy Pools Compliance × 5-Check Selective-Disclosure Auditing</div>
       </footer>

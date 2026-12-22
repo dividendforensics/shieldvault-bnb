@@ -1,6 +1,6 @@
 """
 Live Playwright Chromium QA + 4x 1440x900 Screenshots + Narrated 1920x1080 30fps MP4 Demo
-for ShieldVault BNB v2.0 against the live GitHub Pages deployment.
+for ShieldVault BNB v3.0 against the live GitHub Pages deployment.
 """
 
 import asyncio
@@ -104,8 +104,9 @@ async def capture_qa_and_video(audio_info):
         page_qa.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
         page_qa.on("pageerror", lambda err: page_errors.append(str(err)))
 
-        await page_qa.goto(LIVE_URL, wait_until="networkidle", timeout=60000)
-        await page_qa.wait_for_timeout(2200)
+        await page_qa.goto(LIVE_URL, wait_until="load", timeout=60000)
+        await page_qa.get_by_text("TokenTransferAuthorization").wait_for(timeout=30000)
+        await page_qa.wait_for_timeout(500)
 
         overflow = await page_qa.evaluate(
             "document.documentElement.scrollWidth > window.innerWidth"
@@ -119,8 +120,19 @@ async def capture_qa_and_video(audio_info):
         assert "HOMOMORPHIC BALANCE NIZK [VERIFIED]" in body_t1, "Expected NIZK VERIFIED banner!"
         assert "TS ≡ Python Oracle" in body_t1, "Expected Oracle pill!"
 
+        # Verify live CRC32 tamper detection and restore
+        await page_qa.get_by_role("button", name="Tamper 1 Char (CRC32)").click()
+        await page_qa.wait_for_timeout(200)
+        body_tamper_addr = await page_qa.inner_text("body")
+        assert "CRC32 INVALID" in body_tamper_addr, "Expected CRC32 INVALID after tampering address!"
+        await page_qa.get_by_role("button", name="Restore Valid").click()
+        await page_qa.wait_for_timeout(200)
+        body_restored_addr = await page_qa.inner_text("body")
+        assert "CRC32 VALID · 135 BYTES" in body_restored_addr, "Expected CRC32 VALID after restore!"
+
         # Screenshot 1: Official AnomaPay 135B Decoder + ARM Rust-WASM Signature
-        await page_qa.evaluate("window.scrollTo(0, 1480)")
+        await page_qa.get_by_text("Official AnomaPay 135-Byte Address Decoder").scroll_into_view_if_needed()
+        await page_qa.evaluate("window.scrollBy(0, -120)")
         await page_qa.wait_for_timeout(450)
         await page_qa.screenshot(path=str(SHOT_DIR / "01-shield-payroll-xray.png"))
 
@@ -177,18 +189,19 @@ async def capture_qa_and_video(audio_info):
             record_video_size={"width": 1920, "height": 1080},
         )
         pv = await ctx_vid.new_page()
-        await pv.goto(LIVE_URL, wait_until="networkidle", timeout=60000)
+        await pv.goto(LIVE_URL, wait_until="load", timeout=60000)
+        await pv.get_by_text("TokenTransferAuthorization").wait_for(timeout=30000)
         await pv.wait_for_timeout(500)
 
         # Chapter 1: Intro Hero
         await pv.evaluate("window.scrollTo({top: 0, behavior: 'smooth'})")
         await pv.wait_for_timeout(int(audio_info[0]["duration"] * 1000))
 
-        # Chapter 2: NIZK Banner + Public X-Ray + Interactive Merkle Tree
-        await pv.evaluate("window.scrollTo({top: 660, behavior: 'smooth'})")
-        await pv.wait_for_timeout(3500)
-        await pv.evaluate("window.scrollTo({top: 1080, behavior: 'smooth'})")
-        rem2 = max(1000, int(audio_info[1]["duration"] * 1000) - 3500)
+        # Chapter 2: NIZK Banner + Interactive SVG Merkle Tree + Official 135B Decoder & ARM WASM
+        await pv.evaluate("window.scrollTo({top: 900, behavior: 'smooth'})")
+        await pv.wait_for_timeout(5000)
+        await pv.evaluate("window.scrollTo({top: 1580, behavior: 'smooth'})")
+        rem2 = max(1000, int(audio_info[1]["duration"] * 1000) - 5000)
         await pv.wait_for_timeout(rem2)
 
         # Chapter 3: Red-Team Lab
