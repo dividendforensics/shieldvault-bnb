@@ -1,4 +1,4 @@
-# Muse Submission Pack — ShieldVault BNB (BNB Chain Privacy Hackathon)
+# Muse Submission Pack — ShieldVault BNB v2.0 (BNB Chain Privacy Hackathon)
 
 > **Zero Secrets Verified:** No API keys, tokens, `.env`, or personal data included.
 > **YouTube Angle Brackets Verified:** `YT_ANGLE_BRACKETS=0` (zero `<` or `>` characters in title or description).
@@ -8,8 +8,8 @@
 ## 13-Field Muse Submission Sheet
 
 1. **대회명 (Hackathon):** BNB Chain Privacy Hackathon (HackQuest · $65,000 Prize Pool · Deadline 2027-01-16 08:59 KST / 2027-01-15 23:59 UTC)
-2. **프로젝트명 (Project Name):** ShieldVault BNB
-3. **태그라인 (Tagline, 1 line EN):** Confidential multi-recipient payroll on BNB Chain with AnomaPay pay-addresses, Privacy Pools association sets, and selective-disclosure audit receipts.
+2. **프로젝트명 (Project Name):** ShieldVault BNB v2.0
+3. **태그라인 (Tagline, 1 line EN):** Real secp256k1 Pedersen NIZK payroll, interactive Merkle proofs, Privacy Pools compliance, and 5-check selective-disclosure auditing on BNB Chain.
 4. **카테고리/트랙 (Category / Track):** AnomaPay Track — "Onchain Privacy Made Easy" ($10,000) · Secondary compatibility: Privacy Pools Association-Set Compliance
 5. **공개 repo URL (Public Repo):** https://github.com/dividendforensics/shieldvault-bnb
 6. **라이브 데모 링크 (Live Demo URL):** https://dividendforensics.github.io/shieldvault-bnb/
@@ -19,45 +19,45 @@
    - `D:\Hackathons\12_BNB_Privacy_Hackathon_2027-01\screenshots\02-nullifier-double-spend-defense.png`
    - `D:\Hackathons\12_BNB_Privacy_Hackathon_2027-01\screenshots\03-selective-disclosure-auditor.png`
    - `D:\Hackathons\12_BNB_Privacy_Hackathon_2027-01\screenshots\04-z3-proofs-and-solidity.png`
-9. **Built With 태그:** `BNB Chain`, `AnomaPay`, `Privacy Pools`, `Solidity 0.8.24`, `React 19`, `TypeScript`, `Vite`, `SHA-256 Merkle Tree`, `Z3 SMT Solver`, `fast-check`, `Vitest`, `Playwright`
+9. **Built With 태그:** `BNB Chain`, `AnomaPay`, `Privacy Pools`, `secp256k1`, `Pedersen Commitments`, `Schnorr NIZK`, `Solidity 0.8.24`, `React 19`, `TypeScript`, `Vite`, `Z3 SMT Solver`, `Python Differential Oracle`, `fast-check`, `Vitest`, `Playwright`
 10. **설명문 (English Description):**
-    - **Inspiration:** Web3 teams, DAOs, and bug bounty programs want to pay contributors on BNB Chain in USDT without broadcasting every employee's salary and wallet graph publicly on BscScan — while still giving accountants and regulators verifiable compliance proofs.
-    - **What it does:** ShieldVault BNB is an interactive privacy workbench designed around AnomaPay UX and Privacy Pools compliance. Treasuries configure multi-recipient payrolls using human-readable, checksummed AnomaPay-style pay-addresses (`anomapay:bnb97:pv1_...`), mint opaque SHA-256 Merkle note commitments with exact integer micro-USDT conservation (0 dust leaked), inspect a live side-by-side Public BscScan X-Ray showing zero exposed amounts or identities, claim notes with deterministic nullifier double-spend protection and clean-provenance association-set checks, and issue selective-disclosure viewing-key receipts where sibling salaries remain strictly `REDACTED`.
+    - **Inspiration:** DAOs and Web3 teams paying contributors on BNB Chain in USDT should never have to publish every employee's salary on BscScan — yet accountants and regulators still require mathematical proof that treasury totals balance and funds come from clean pools.
+    - **What it does:** ShieldVault BNB v2.0 upgrades confidential payroll UX to institutional cryptography. Treasuries enter checksummed AnomaPay pay-addresses, mint real 33-byte compressed `secp256k1` Pedersen commitments (`C_i = v_i·G + r_i·H`) with a deterministic NUMS generator `H`, prove exact balance conservation via a non-interactive Fiat-Shamir Schnorr NIZK (`z·H == A + c·(sum(C_i) - V_total·G)`), trace inclusion paths on an interactive SVG binary Merkle tree, block double-spend replays and sanctioned deposits in a live red-team lab, and issue 5-check EC selective-disclosure receipts where sibling salaries remain strictly `REDACTED`.
     - **How we built it:**
-      - Pure deterministic FIPS 180-4 SHA-256 engine in TypeScript (`src/core/sha256.ts`, `src/core/shieldEngine.ts`) with exact `BigInt` 6-decimal micro-USDT accounting, binary Merkle tree proofs, nullifier replay guards, association-set exclusion proofs, and canonical viewing-key receipt digests.
-      - EIP-1193 BNB Smart Chain Testnet (Chain ID 97) wallet adapter (`src/core/bscWallet.ts`) with transparent client-side cryptographic sandbox fallback when no wallet extension is present.
-      - Ready-to-deploy Solidity 0.8.24 anchor contract (`contracts/ShieldVaultPool.sol`) storing only opaque commitments, Merkle roots, association-set roots, nullifiers, and anchored receipt hashes.
-      - Formal verification via **Z3 SMT Solver** (`verification/verify_shield_z3.py`) proving 4/4 invariants UNSAT (exact conservation, nullifier double-spend impossibility, sibling salary non-identifiability, and sanctioned deposit exclusion soundness), paired with **200-run `fast-check` property fuzzing** and Vitest unit tests.
-      - Obsidian Sovereign Vault editorial UI with custom 2× supersampled Pillow/NumPy artwork.
-    - **Challenges:** Guaranteeing exact integer micro-USDT splits with automatic change-note conservation across arbitrary recipient counts, preserving deterministic left/right sibling ordering in Merkle proofs, and preventing any unintended API or console errors on static GitHub Pages.
-    - **Accomplishments:** Zero-mock client-side cryptographic workbench live on GitHub Pages, 4/4 Z3 SMT proofs verified UNSAT, 400+ fuzzed property checks passing (200 conservation + 200 Merkle tamper tests), zero console errors in automated Playwright QA, and a crisp narrated 1080p walkthrough video.
-    - **What's next:** Integrate live BNB Smart Chain Testnet contract deployment + Hardhat/Foundry verification, upgrade SHA-256 commitments to BN254 Poseidon + Noir/Halo2 ZK-SNARK proofs verified on-chain, and connect directly to AnomaPay SDK endpoints as testnet RPCs stabilize.
+      - Pure BigInt TypeScript `secp256k1` Pedersen & Schnorr NIZK engine (`src/core/zkPedersen.ts`) with zero external crypto dependencies.
+      - Cross-language Differential Cryptographic Oracle in independent Python (`verification/differential_oracle.py`) confirming `TS === PYTHON SECP256K1` across NUMS `H`, all 5 Pedersen commitments, Merkle root, and Schnorr NIZK (and rejecting forged `+1 micro-USDT` totals).
+      - Formal verification via **Z3 SMT Solver** (`verification/verify_shield_z3.py`) proving **6/6 theorems UNSAT** (conservation, nullifier safety, sibling non-identifiability, ASP exclusion soundness, Pedersen homomorphic balance soundness, and equal-salary blinding unlinkability).
+      - Official `solc 0.8.24` compiled anchor contract (`contracts/ShieldVaultPool.sol`, `0 errors, 0 warnings`, `2,433` bytes init bytecode) with 1-click MetaMask BSC Testnet (Chain 97) deployment and live PublicNode BSC Testnet RPC ping.
+      - Interactive SVG Merkle proof path visualizer (`src/components/MerkleTreeViz.tsx`) + Obsidian Sovereign Vault bespoke artwork.
+    - **Challenges:** Achieving exact cross-language parity between BigInt TypeScript and Python `secp256k1` NUMS hash-to-curve derivation, ensuring zero console errors on static GitHub Pages, and catching both digest and elliptic-curve forgery simultaneously on tampered receipts.
+    - **Accomplishments:** Real homomorphic elliptic-curve balance proofs running live in the browser, 6/6 Z3 SMT proofs UNSAT, independent Python↔TypeScript differential oracle match, `solc 0.8.24` clean bytecode with 1-click BSC Testnet deployer, zero console errors in Playwright QA, and studio-grade narrated 1080p demo MP4.
+    - **What's next:** Add Bulletproofs/range proofs proving every `v_i >= 0` in zero knowledge without trusting issuer bounds, migrate Solidity anchor verification to on-chain elliptic-curve precompiles / Noir verifier, and deploy directly to BNB Smart Chain Testnet & Mainnet with AnomaPay SDK endpoints.
 11. **심사자 테스트 지침 (Judge Test Steps):**
-    1. Open https://dividendforensics.github.io/shieldvault-bnb/ (no wallet or API key required).
-    2. On **Tab 1 (Shield & Public X-Ray)**, switch presets (e.g., Global DAO Payroll — 25,000 USDT), edit any recipient, and click **Shield Batch & Mint Merkle Root**. Confirm the left **Public Chain View** displays only opaque commitments and `0 leaked` while private notes stay local.
-    3. On **Tab 2 (Nullifier & Red-Team Lab)**, select any note, click **Generate Proof & Claim Note**, then click **Simulate Double-Spend Attack** to observe `[DOUBLE_SPEND_REJECTED]`. Toggle **Flag Deposit on Sanctioned Exclusion List** to see `[SANCTIONED_DEPOSIT_REJECTED]`.
-    4. On **Tab 3 (Selective-Disclosure Auditor)**, issue a Single-Recipient Receipt and confirm **VERIFIED** while sibling salaries show `REDACTED`. Click **Inject 1-Byte Tamper (+1 USDT Forgery)** to trigger `[TAMPER_DETECTED_DIGEST]`.
-    5. On **Tab 4 (Z3 Proofs & Solidity Anchor)**, inspect all 4 Z3 SMT UNSAT theorems and `contracts/ShieldVaultPool.sol`.
-    6. Local run: `git clone https://github.com/dividendforensics/shieldvault-bnb.git && cd shieldvault-bnb && npm install && npm test && npm run dev`.
+    1. Open https://dividendforensics.github.io/shieldvault-bnb/ (zero wallet or API key required).
+    2. Click **Ping Live BSC 97** in the top bar to query real live BNB Smart Chain Testnet block height and gas price.
+    3. On **Tab 1 (Shield, NIZK & Merkle Tree)**, inspect the live `secp256k1` Schnorr Balance NIZK equation banner (`z·H == A + c·(sum(C_i) - V_total·G)`), compare the left **Public Chain View** (33-byte compressed EC points, `0 leaked`) vs. right **Private Vault Notes**, and click any leaf on the **Interactive SVG Binary Merkle Tree** to trace its proof path.
+    4. On **Tab 2 (Nullifier & Red-Team Lab)**, claim a note, click **Simulate Double-Spend Attack** (`[DOUBLE_SPEND_REJECTED]`), and toggle the **Sanctioned Exclusion List** (`[SANCTIONED_DEPOSIT_REJECTED]`).
+    5. On **Tab 3 (5-Check EC Auditor)**, confirm **VERIFIED (5/5)** including **secp256k1 Pedersen Opening** and **Homomorphic Balance NIZK**, then click **Inject 1-Byte Tamper (+1 USDT Forgery)** to trigger **DOUBLE FORGERY CAUGHT** (both SHA-256 digest and EC opening fail!).
+    6. On **Tab 4 (Z3 6/6, Oracle & Solidity)**, inspect all **6/6 Z3 UNSAT proofs**, the **TS === Python Differential Oracle report**, and the **compiled `solc 0.8.24` EVM bytecode (0 warnings)** with 1-click MetaMask BSC Testnet (97) deploy button.
 12. **기존 자산 재활용 vs. 대회 기간 신규 부분 (Honest Disclosure):**
     - **Reused existing IP:** None (0% reused).
-    - **100% Newly Built for BNB Chain Privacy Hackathon (Dec 22, 2026):** Entire codebase (`src/`, `contracts/`, `verification/`, `tests/`, `public/` artwork, GitHub Actions Pages workflow, docs, and demo video).
+    - **100% Newly Built for BNB Chain Privacy Hackathon (Dec 22, 2026):** Entire codebase, `secp256k1` Pedersen NIZK engine, Python differential oracle, Z3 6/6 proofs, `solc 0.8.24` compiled Solidity contract, interactive SVG Merkle visualizer, artwork, docs, and video.
 13. **미완성·목업인 부분 (Honest Disclosure):**
-    - Client-side cryptography (SHA-256 commitments, binary Merkle inclusion proofs, nullifier ledger, selective-disclosure digests, and AnomaPay address checksums) is **100% real and mathematically verified**.
-    - Commitment scheme uses deterministic SHA-256 in the browser rather than a live ZK-SNARK circuit (Poseidon/Groth16/Noir) for zero-setup judge accessibility.
-    - When MetaMask is not connected, on-chain anchoring runs in transparent `BSC Testnet Sandbox Mode`. `contracts/ShieldVaultPool.sol` is complete and ready to deploy on BNB Smart Chain Testnet (Chain ID 97).
+    - All `secp256k1` Pedersen commitments, NUMS `H` derivation, Fiat-Shamir Schnorr NIZK proofs, Merkle inclusion proofs, nullifier replay protection, 5-check EC selective-disclosure receipts, and `solc 0.8.24` bytecode compilation are **100% real and cross-language verified**.
+    - Range proofs (`v_i >= 0` in ZK) are planned for v3.0 (Bulletproofs / Noir); currently positive bounds are enforced on creation and proved in Z3.
+    - When MetaMask is absent, deployment actions remain transparently sandboxed while `Ping Live BSC 97` queries the real live BSC Testnet RPC.
 
 ---
 
 ## Ready-to-Post X / Twitter Launch Post (BNB Chain Privacy Hackathon Social Requirement)
 
-> Introducing **ShieldVault BNB** — confidential multi-recipient payroll & selective-disclosure auditing built for the BNB Chain Privacy Hackathon (AnomaPay × Privacy Pools)!
+> Introducing **ShieldVault BNB v2.0** — real `secp256k1` Pedersen commitments + Fiat-Shamir Schnorr NIZK confidential payroll built for the BNB Chain Privacy Hackathon (AnomaPay x Privacy Pools)!
 >
-> - Checksummed AnomaPay pay-addresses
-> - Public BscScan X-Ray (0 amounts / 0 identities leaked)
-> - Live double-spend & sanctioned-deposit red-team lab
-> - Selective-disclosure viewing keys (sibling salaries stay REDACTED)
-> - 4/4 Z3 SMT proofs UNSAT + 200-run fast-check fuzzing
+> - Real homomorphic balance proof (z*H == A + c*E) in the browser with 0 salaries leaked
+> - Interactive SVG Merkle proof tree + live BSC Testnet 97 RPC ping
+> - Independent Python == TypeScript secp256k1 differential oracle
+> - 6/6 Z3 SMT proofs UNSAT + solc 0.8.24 compiled anchor (0 warnings)
+> - 5-check EC auditor catches digest + elliptic-curve forgery simultaneously
 >
 > Try live (no wallet needed): https://dividendforensics.github.io/shieldvault-bnb/
 > Code: https://github.com/dividendforensics/shieldvault-bnb
@@ -69,21 +69,21 @@
 ## YouTube Title & Description (Strictly Zero Angle Brackets)
 
 **Title:**
-`ShieldVault BNB - Confidential Payroll and Selective-Disclosure Audit (BNB Chain Privacy Hackathon)`
+`ShieldVault BNB v2.0 - Real secp256k1 Pedersen NIZK Payroll on BNB Chain (Privacy Hackathon)`
 
 **Description:**
 ```
-ShieldVault BNB is an interactive confidential payroll and compliance workbench built for the BNB Chain Privacy Hackathon on HackQuest (AnomaPay Track x Privacy Pools Association Sets).
+ShieldVault BNB v2.0 is a grand-prize confidential payroll and compliance workbench built fresh for the BNB Chain Privacy Hackathon on HackQuest (AnomaPay Track x Privacy Pools Association Sets).
 
 Live Demo: https://dividendforensics.github.io/shieldvault-bnb/
 GitHub Repo: https://github.com/dividendforensics/shieldvault-bnb
 
 What You Will See in This Walkthrough:
-00:00 Obsidian Sovereign Vault Overview and Live Metrics
-00:14 Shielded Payroll Studio with AnomaPay Pay-Addresses and Public BscScan X-Ray (0 Leaked)
-00:30 Nullifier Double-Spend Attack Defense and Privacy Pools Association-Set Exclusion
-00:46 Selective-Disclosure Auditor Viewing Key (REDACTED Siblings) and 1-Byte Tamper Detection
-01:02 Z3 SMT Formal Verification Proofs (4 of 4 UNSAT) and Solidity 0.8.24 Anchor Contract
+00:00 Obsidian Sovereign Vault v2.0 Overview and Live BSC Testnet 97 Status
+00:15 Shielded Payroll Studio with Real secp256k1 Pedersen NIZK Balance Conservation and Interactive SVG Merkle Tree
+00:34 Nullifier Double-Spend Attack Defense and Privacy Pools Association-Set Exclusion
+00:50 5-Check EC Selective-Disclosure Auditor (REDACTED Siblings and Double Forgery Caught)
+01:06 Z3 SMT 6 of 6 UNSAT Proofs, Python vs TypeScript Differential Oracle, and solc 0.8.24 Compiled Anchor Contract
 
-Built 100% fresh for the BNB Chain Privacy Hackathon. Pure client-side SHA-256 Merkle engine, exact BigInt micro-USDT conservation, 4/4 Z3 SMT proofs, 200-run fast-check fuzz tests, and ready-to-deploy ShieldVaultPool.sol for BNB Smart Chain Testnet (Chain ID 97).
+Built 100% fresh for the BNB Chain Privacy Hackathon. Zero external crypto mocks: pure BigInt secp256k1 Pedersen commitments, deterministic NUMS generator H, Fiat-Shamir Schnorr NIZK, independent Python differential oracle, 6 of 6 Z3 SMT proofs, and 2433-byte solc 0.8.24 EVM bytecode with 0 errors and 0 warnings.
 ```

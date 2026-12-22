@@ -1,0 +1,62 @@
+{
+  "batchId": "BATCH-4023B8E6",
+  "poolId": "BNB97-SHIELD-POOL-01",
+  "totalBudgetMicro": "25000000000",
+  "merkleRoot": "4399ce6809a25ce56067e4969e867507ab90b8598b4d89b0e1644b402f1a73b6",
+  "notes": [
+    {
+      "noteId": "note-1",
+      "amountMicro": "8500000000",
+      "blindingScalarHex": "4ddc0b54b1b8fd47a1331a54fed1c6cac5ef45132802588045a52cd6f9320111",
+      "pedersenCommitment": "03c127580f8654e188d39f151d1fec884c215252813bbd53577bca4c6183bcd226",
+      "payAddress": "anomapay:bnb97:pv1_elenapark_804ab3570c_3dbd09ec",
+      "commitment": "794f90ecd7114c8bcdf202c5abf3eca7b0fa3e5160fcd852a0e84b31775ab76b"
+    },
+    {
+      "noteId": "note-2",
+      "amountMicro": "7250000000",
+      "blindingScalarHex": "fa1eda9b5af46a14a07c73ccefd84f21134261696994bd512182d545052d4601",
+      "pedersenCommitment": "0258d8228885fdac7086153110bceeb70529dfc610e87dd767db7cecb20e02aed8",
+      "payAddress": "anomapay:bnb97:pv1_marcuschen_362d67da46_1f76e79a",
+      "commitment": "a8f12f87fb66d709545708c0569201c9356304425e026e2f456716ae0de249c5"
+    },
+    {
+      "noteId": "note-3",
+      "amountMicro": "5400000000",
+      "blindingScalarHex": "4f43cd9e752e9c274afbcd76c0a8b4a41844e0d66825df0a076198824850cdfd",
+      "pedersenCommitment": "0329be36327b401bc9ad5aab58f67f68accc119688f03a355f6139179924be673e",
+      "payAddress": "anomapay:bnb97:pv1_soratanaka_693ec34320_d51c054e",
+      "commitment": "6b624bf16b191ffa2f10d4d1a50119f74d7fba76f39153f85038b85666ed70e7"
+    },
+    {
+      "noteId": "note-4",
+      "amountMicro": "3350000000",
+      "blindingScalarHex": "7987e8b545a77ad387f9538dc58e9cac1497bfcedf0a4f44b45b84b17c3796d0",
+      "pedersenCommitment": "0346c5b9ed3c552e4603fda3b96666cf9aac2de448e64c5c35cd680181bfdf734b",
+      "payAddress": "anomapay:bnb97:pv1_devonbrooks_6bfcd6f200_b99d3f38",
+      "commitment": "c185fe3f816cba30038db71b2d60dd84769d15ddf3483dfa8c58bdce2b6d0b80"
+    },
+    {
+      "noteId": "note-change",
+      "amountMicro": "500000000",
+      "blindingScalarHex": "3a60028a638350f7cdfb20480125a707c8017d57cc24f1812457b6f326da0d7a",
+      "pedersenCommitment": "024774b67d48f99944bc774d979090564def8172852849d3211ed575753b0e9ff9",
+      "payAddress": "anomapay:bnb97:pv1_treasurychan_fa28d7a5fa_e59d96f5",
+      "commitment": "7ed1f025cbc0e1d51af1e9dbf0d370764b6f5805a6cb4de07c607c6fd741e3f1"
+    }
+  ],
+  "balanceProof": {
+    "curve": "secp256k1",
+    "numsDomain": "SHIELDVAULT_BNB_SECP256K1_NUMS_H_V1",
+    "generatorG": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+    "generatorH": "026b7a1f3691b3427a535b2d9421e1cd75dbaadf02b2a8f9a9162b74c109978fc9",
+    "commitmentSumHex": "03863b182e36645da2f59127ff1a8fc6b90557f54bf4ed481bd39330eae8a1ff03",
+    "excessPointHex": "038793de9092c32884b948fc6de0b95ba401d42adee8764276d058f8982397e6c6",
+    "announcementAHex": "02ea480bcf6301285e20dd34ee5e88fe49134ac7993bfb471ffe8da2e4351234ed",
+    "challengeCHex": "7d579f47a28d24c346afb7a859e108d00c43068e4482472180a9dbd19821862d",
+    "responseZHex": "6d91917ef12966cacde3af8b9249860f4cab47698e4648ac606f3abe6bb85c97",
+    "proofHash": "245d32eac22a753582547e14793531f7c3559ea992ad09d34d901a362388aff8",
+    "proveMs": 36.88
+  },
+  "receiptDigest": "93c375dbd78f58ad85f96f06134c3ee62ac5b7e9f88ecb59c72ae4dbdb0a8153"
+}

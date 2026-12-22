@@ -182,19 +182,28 @@ describe("ShieldVault BNB — Cryptographic & Privacy Engine", () => {
 
     const receipt = issueSelectiveDisclosureReceipt(batch, "note-1", "SINGLE_RECIPIENT");
     expect(receipt.redactedSiblings.length).toBe(2);
-    expect(receipt.redactedSiblings.every((s) => s.amount === "REDACTED" && s.recipient === "REDACTED")).toBe(true);
+    expect(
+      receipt.redactedSiblings.every(
+        (s) => s.amount === "REDACTED" && s.recipient === "REDACTED" && s.blindingScalar === "REDACTED"
+      )
+    ).toBe(true);
 
     const okResult = verifySelectiveDisclosureReceipt(receipt, batch.merkleTree.root);
     expect(okResult.verified).toBe(true);
     expect(okResult.code).toBe("VERIFIED");
+    expect(okResult.checks.length).toBe(5);
+    expect(okResult.checks.every((c) => c.passed)).toBe(true);
 
     const tampered = { ...receipt, disclosedAmountMicro: "8500000001" };
     const badResult = verifySelectiveDisclosureReceipt(tampered, batch.merkleTree.root);
     expect(badResult.verified).toBe(false);
     expect(badResult.code).toBe("TAMPER_DETECTED_DIGEST");
+    expect(badResult.summary).toContain("DOUBLE FORGERY CAUGHT");
 
     const pubView = buildPublicObserverView(batch);
     expect(pubView.exposedAmounts).toContain("HIDDEN");
+    expect(pubView.balanceProofStatus).toContain("VERIFIED");
+    expect(pubView.pedersenCommitments.length).toBe(3);
     expect(JSON.stringify(pubView)).not.toContain("Elena Park");
     expect(JSON.stringify(pubView)).not.toContain("8500000000");
   });

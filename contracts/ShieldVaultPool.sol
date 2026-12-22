@@ -3,12 +3,13 @@ pragma solidity ^0.8.24;
 
 /**
  * @title ShieldVaultPool
- * @notice Minimal on-chain anchor for ShieldVault BNB shielded payroll & Privacy Pools
- *         association-set proofs on BNB Smart Chain Testnet (Chain ID 97).
+ * @notice On-chain anchor for ShieldVault BNB shielded payroll, secp256k1 Pedersen
+ *         homomorphic balance proof hashes, and Privacy Pools association-set proofs
+ *         on BNB Smart Chain Testnet (Chain ID 97).
  *
  *         Privacy model:
  *         - On-chain observers see ONLY opaque note commitments, Merkle roots,
- *           association-set roots, and spent nullifiers.
+ *           association-set roots, Schnorr balance proof hashes, and spent nullifiers.
  *         - Individual recipient identities, AnomaPay pay-addresses, and split
  *           amounts never touch chain storage or calldata.
  *         - Auditors verify single-recipient or aggregate payouts off-chain using
@@ -19,23 +20,31 @@ contract ShieldVaultPool {
     error InvalidCommitment();
     error InvalidMerkleRoot();
     error InvalidAssociationSet();
+    error InvalidBalanceProof();
     error NullifierAlreadySpent(bytes32 nullifier);
     error ReceiptAlreadyAnchored(bytes32 receiptHash);
 
     address public immutable poolOperator;
     bytes32 public merkleRoot;
     bytes32 public associationSetRoot;
+    bytes32 public latestBalanceProofHash;
     uint256 public noteCount;
 
     mapping(bytes32 => bool) public knownRoots;
     mapping(bytes32 => bool) public knownAssociationRoots;
     mapping(bytes32 => bool) public nullifiers;
     mapping(bytes32 => bool) public anchoredReceipts;
+    mapping(bytes32 => bytes32) public rootToBalanceProofHash;
 
     event CommitmentDeposited(
         bytes32 indexed commitment,
         uint256 indexed leafIndex,
         bytes32 newMerkleRoot
+    );
+    event BatchBalanceProofAnchored(
+        bytes32 indexed merkleRoot,
+        bytes32 indexed balanceProofHash,
+        uint256 noteCount
     );
     event AssociationSetUpdated(bytes32 indexed newAssociationSetRoot, string cleanSetId);
     event ShieldedNoteClaimed(
@@ -73,6 +82,30 @@ contract ShieldVaultPool {
         knownRoots[newMerkleRoot] = true;
 
         emit CommitmentDeposited(commitment, idx, newMerkleRoot);
+    }
+
+    /// @notice Anchors a complete payroll batch binding its Merkle root, clean association-set
+    ///         root, and secp256k1 Pedersen/Schnorr homomorphic balance conservation proof hash.
+    function anchorBatchWithProof(
+        bytes32 newMerkleRoot,
+        bytes32 newAssociationRoot,
+        bytes32 balanceProofHash,
+        uint256 batchNotes
+    ) external onlyOperator {
+        if (newMerkleRoot == bytes32(0)) revert InvalidMerkleRoot();
+        if (newAssociationRoot == bytes32(0)) revert InvalidAssociationSet();
+        if (balanceProofHash == bytes32(0)) revert InvalidBalanceProof();
+
+        merkleRoot = newMerkleRoot;
+        associationSetRoot = newAssociationRoot;
+        latestBalanceProofHash = balanceProofHash;
+        noteCount += batchNotes;
+
+        knownRoots[newMerkleRoot] = true;
+        knownAssociationRoots[newAssociationRoot] = true;
+        rootToBalanceProofHash[newMerkleRoot] = balanceProofHash;
+
+        emit BatchBalanceProofAnchored(newMerkleRoot, balanceProofHash, batchNotes);
     }
 
     /// @notice Publishes a new Privacy Pools clean-provenance association set root.

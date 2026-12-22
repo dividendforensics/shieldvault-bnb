@@ -1,0 +1,484 @@
+{
+  "contractName": "ShieldVaultPool",
+  "compilerVersion": "0.8.24+commit.e11b9ed9.Emscripten.clang",
+  "optimizer": {
+    "enabled": true,
+    "runs": 200
+  },
+  "errorsCount": 0,
+  "warningsCount": 0,
+  "bytecode": "0x60a060405234801561000f575f80fd5b5060405161098138038061098183398101604081905261002e91610070565b336080525f8281556001828155928152600460209081526040808320805460ff1990811687179091559383526005909152902080549091169091179055610092565b5f8060408385031215610081575f80fd5b505080516020909101519092909150565b6080516108c26100bf5f395f818161021801528181610426015281816104eb01526105de01526108c25ff3fe608060405234801561000f575f80fd5b50600436106100f0575f3560e01c8063863feda111610093578063cf604bc911610063578063cf604bc914610213578063df90f57814610252578063e944d82a1461025b578063ef79950e1461026e575f80fd5b8063863feda1146101ac5780639fb8df83146101cb578063a5b83692146101de578063b945396514610200575f80fd5b80632eb4a7ab116100ce5780632eb4a7ab14610162578063317a4c76146101785780634656d78e146101815780634e73da7d1461018a575f80fd5b80631f139757146100f45780632974ef791461012b5780632997e86b14610140575b5f80fd5b610116610102366004610715565b60076020525f908152604090205460ff1681565b60405190151581526020015b60405180910390f35b61013e61013936600461072c565b610281565b005b61011661014e366004610715565b60066020525f908152604090205460ff1681565b61016a5f5481565b604051908152602001610122565b61016a60035481565b61016a60015481565b610116610198366004610715565b60046020525f908152604090205460ff1681565b61016a6101ba366004610715565b60086020525f908152604090205481565b61013e6101d936600461074c565b61032c565b6101166101ec366004610715565b60056020525f908152604090205460ff1681565b61013e61020e366004610795565b61041b565b61023a7f000000000000000000000000000000000000000000000000000000000000000081565b6040516001600160a01b039091168152602001610122565b61016a60025481565b61013e61026936600461072c565b6104e0565b61013e61027c36600461080a565b6105d3565b5f8181526004602052604090205460ff166102af57604051639dd854d360e01b815260040160405180910390fd5b5f8281526007602052604090205460ff16156102e657604051634a9f520760e11b8152600481018390526024015b60405180910390fd5b5f82815260076020526040808220805460ff1916600117905551829184917f105ef16e759f3135d7fce429708559f5fff2d277fd8c0455b59220c90cf3da629190a35050565b5f8381526004602052604090205460ff1661035a57604051639dd854d360e01b815260040160405180910390fd5b5f8281526005602052604090205460ff166103885760405163053d95ad60e31b815260040160405180910390fd5b5f8481526006602052604090205460ff16156103ba57604051633c4f911160e01b8152600481018590526024016102dd565b5f84815260066020908152604091829020805460ff1916600117905590516001600160a01b03831681528391859187917ffbce5e26153ae73ae7158662d915986805597733228a661723bdb45494472cc0910160405180910390a450505050565b336001600160a01b037f00000000000000000000000000000000000000000000000000000000000000001614610463576040516282b42960e81b815260040160405180910390fd5b826104815760405163053d95ad60e31b815260040160405180910390fd5b60018381555f8481526005602052604090819020805460ff19169092179091555183907f227551e2d13239c2f012d32ec95ef4c61671cf803dc9eb4cbbeb86832a3d1f87906104d39085908590610839565b60405180910390a2505050565b336001600160a01b037f00000000000000000000000000000000000000000000000000000000000000001614610528576040516282b42960e81b815260040160405180910390fd5b8161054657604051636033c4fd60e11b815260040160405180910390fd5b8061056457604051639dd854d360e01b815260040160405180910390fd5b600354610572816001610867565b6003555f8281558281526004602052604090819020805460ff1916600117905551819084907f40c7505b4d141f93519f91614471182f963196e74c61b58c4d8a6345457ff908906105c69086815260200190565b60405180910390a3505050565b336001600160a01b037f0000000000000000000000000000000000000000000000000000000000000000161461061b576040516282b42960e81b815260040160405180910390fd5b8361063957604051639dd854d360e01b815260040160405180910390fd5b826106575760405163053d95ad60e31b815260040160405180910390fd5b8161067557604051631cfb46fb60e21b815260040160405180910390fd5b5f8481556001849055600283905560038054839290610695908490610867565b90915550505f8481526004602090815260408083208054600160ff199182168117909255878552600584528285208054909116909117905586835260088252918290208490559051828152839186917f0bcac54731190bcdaf8ab79691abf708f45f01b54a2e89e2960ef974d745da5d910160405180910390a350505050565b5f60208284031215610725575f80fd5b5035919050565b5f806040838503121561073d575f80fd5b50508035926020909101359150565b5f805f806080858703121561075f575f80fd5b84359350602085013592506040850135915060608501356001600160a01b038116811461078a575f80fd5b939692955090935050565b5f805f604084860312156107a7575f80fd5b83359250602084013567ffffffffffffffff808211156107c5575f80fd5b818601915086601f8301126107d8575f80fd5b8135818111156107e6575f80fd5b8760208285010111156107f7575f80fd5b6020830194508093505050509250925092565b5f805f806080858703121561081d575f80fd5b5050823594602084013594506040840135936060013592509050565b60208152816020820152818360408301375f818301604090810191909152601f909201601f19160101919050565b8082018082111561088657634e487b7160e01b5f52601160045260245ffd5b9291505056fea2646970667358221220a6ca044aaa449feb94feacf1064e98f19a56a9d95cbbef290ce47653ab7bdf9564736f6c63430008180033",
+  "bytecodeBytes": 2433,
+  "deployedBytecodeBytes": 2242,
+  "methodIdentifiers": {
+    "anchorAuditReceipt(bytes32,bytes32)": "2974ef79",
+    "anchorBatchWithProof(bytes32,bytes32,bytes32,uint256)": "ef79950e",
+    "anchoredReceipts(bytes32)": "1f139757",
+    "associationSetRoot()": "4656d78e",
+    "depositCommitment(bytes32,bytes32)": "e944d82a",
+    "knownAssociationRoots(bytes32)": "a5b83692",
+    "knownRoots(bytes32)": "4e73da7d",
+    "latestBalanceProofHash()": "df90f578",
+    "merkleRoot()": "2eb4a7ab",
+    "noteCount()": "317a4c76",
+    "nullifiers(bytes32)": "2997e86b",
+    "poolOperator()": "cf604bc9",
+    "rootToBalanceProofHash(bytes32)": "863feda1",
+    "updateAssociationSetRoot(bytes32,string)": "b9453965",
+    "withdrawWithNullifier(bytes32,bytes32,bytes32,address)": "9fb8df83"
+  },
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "initialMerkleRoot",
+          "type": "bytes32"
+        },
+        {
+          "internalType": "bytes32",
+          "name": "initialAssociationSetRoot",
+          "type": "bytes32"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidAssociationSet",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidBalanceProof",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidCommitment",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidMerkleRoot",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "nullifier",
+          "type": "bytes32"
+        }
+      ],
+      "name": "NullifierAlreadySpent",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "receiptHash",
+          "type": "bytes32"
+        }
+      ],
+      "name": "ReceiptAlreadyAnchored",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "Unauthorized",
+      "type": "error"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "bytes32",
+          "name": "newAssociationSetRoot",
+          "type": "bytes32"
+        },
+        {
+          "indexed": false,
+          "internalType": "string",
+          "name": "cleanSetId",
+          "type": "string"
+        }
+      ],
+      "name": "AssociationSetUpdated",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "bytes32",
+          "name": "receiptHash",
+          "type": "bytes32"
+        },
+        {
+          "indexed": true,
+          "internalType": "bytes32",
+          "name": "merkleRootRef",
+          "type": "bytes32"
+        }
+      ],
+      "name": "AuditReceiptAnchored",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "bytes32",
+          "name": "merkleRoot",
+          "type": "bytes32"
+        },
+        {
+          "indexed": true,
+          "internalType": "bytes32",
+          "name": "balanceProofHash",
+          "type": "bytes32"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "noteCount",
+          "type": "uint256"
+        }
+      ],
+      "name": "BatchBalanceProofAnchored",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "bytes32",
+          "name": "commitment",
+          "type": "bytes32"
+        },
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "leafIndex",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "bytes32",
+          "name": "newMerkleRoot",
+          "type": "bytes32"
+        }
+      ],
+      "name": "CommitmentDeposited",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "bytes32",
+          "name": "nullifier",
+          "type": "bytes32"
+        },
+        {
+          "indexed": true,
+          "internalType": "bytes32",
+          "name": "merkleRootUsed",
+          "type": "bytes32"
+        },
+        {
+          "indexed": true,
+          "internalType": "bytes32",
+          "name": "associationRootUsed",
+          "type": "bytes32"
+        },
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "relayerRecipient",
+          "type": "address"
+        }
+      ],
+      "name": "ShieldedNoteClaimed",
+      "type": "event"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "receiptHash",
+          "type": "bytes32"
+        },
+        {
+          "internalType": "bytes32",
+          "name": "merkleRootRef",
+          "type": "bytes32"
+        }
+      ],
+      "name": "anchorAuditReceipt",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "newMerkleRoot",
+          "type": "bytes32"
+        },
+        {
+          "internalType": "bytes32",
+          "name": "newAssociationRoot",
+          "type": "bytes32"
+        },
+        {
+          "internalType": "bytes32",
+          "name": "balanceProofHash",
+          "type": "bytes32"
+        },
+        {
+          "internalType": "uint256",
+          "name": "batchNotes",
+          "type": "uint256"
+        }
+      ],
+      "name": "anchorBatchWithProof",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "name": "anchoredReceipts",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "associationSetRoot",
+      "outputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "commitment",
+          "type": "bytes32"
+        },
+        {
+          "internalType": "bytes32",
+          "name": "newMerkleRoot",
+          "type": "bytes32"
+        }
+      ],
+      "name": "depositCommitment",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "name": "knownAssociationRoots",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "name": "knownRoots",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "latestBalanceProofHash",
+      "outputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "merkleRoot",
+      "outputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "noteCount",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "name": "nullifiers",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "poolOperator",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "name": "rootToBalanceProofHash",
+      "outputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "newAssociationSetRoot",
+          "type": "bytes32"
+        },
+        {
+          "internalType": "string",
+          "name": "cleanSetId",
+          "type": "string"
+        }
+      ],
+      "name": "updateAssociationSetRoot",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "nullifier",
+          "type": "bytes32"
+        },
+        {
+          "internalType": "bytes32",
+          "name": "rootUsed",
+          "type": "bytes32"
+        },
+        {
+          "internalType": "bytes32",
+          "name": "assocRootUsed",
+          "type": "bytes32"
+        },
+        {
+          "internalType": "address",
+          "name": "recipient",
+          "type": "address"
+        }
+      ],
+      "name": "withdrawWithNullifier",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    }
+  ]
+}

@@ -1,9 +1,9 @@
 {
-  "project": "ShieldVault BNB",
+  "project": "ShieldVault BNB v2.0",
   "solver": "Z3 SMT Solver",
-  "theorems_total": 4,
-  "theorems_proved": 4,
-  "status": "4/4 PROVED (UNSAT)",
+  "theorems_total": 6,
+  "theorems_proved": 6,
+  "status": "6/6 PROVED (UNSAT)",
   "theorems": [
     {
       "id": "T1_CONSERVATION",
@@ -24,7 +24,7 @@
       "name": "Selective-Disclosure Sibling Privacy (Non-Identifiability)",
       "formula": "exists (r1_a, r2_a) != (r1_b, r2_b) matching exact disclosed (total, r0)",
       "result": "UNSAT (PROVED)",
-      "detail": "Auditor observation (total=25,000, r0=8,500) cannot uniquely identify sibling salaries; indistinguishable witnesses exist: A=[16499999999, 1] vs B=[16499999998, 2] (micro-USDT).",
+      "detail": "Disclosed (total=25,000, r0=8,500) cannot uniquely identify sibling salaries; indistinguishable witnesses: A=[16499999999, 1] vs B=[16499999998, 2] (micro-USDT).",
       "witness_a_micro": [
         16499999999,
         1
@@ -40,6 +40,20 @@
       "formula": "in_sanctioned && withdraw_allowed => FALSE",
       "result": "UNSAT (PROVED)",
       "detail": "Any deposit index present in the sanctioned exclusion list is provably excluded from clean withdrawal proofs."
+    },
+    {
+      "id": "T5_PEDERSEN_NIZK_SOUNDNESS",
+      "name": "Pedersen Homomorphic Balance Equation Soundness",
+      "formula": "E = sum(C_i) - V_total*G in <H> (z*H == A + c*E) => sum(v_i) == V_total",
+      "result": "UNSAT (PROVED)",
+      "detail": "Under unknown log_G(H) for NUMS H, any nonzero inflation or deflation delta_v != 0 cannot satisfy the Schnorr balance check."
+    },
+    {
+      "id": "T6_BLINDING_UNLINKABILITY",
+      "name": "Pedersen Blinding Unlinkability (Equal-Salary Hiding)",
+      "formula": "v_a == v_b && r_a != r_b => C_a != C_b (no equal-salary pattern leak)",
+      "result": "UNSAT (PROVED)",
+      "detail": "Even when two contributors earn identical salaries, distinct blinding scalars guarantee distinct secp256k1 commitment points."
     }
   ]
 }

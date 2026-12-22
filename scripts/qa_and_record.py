@@ -1,6 +1,6 @@
 """
 Live Playwright Chromium QA + 4x 1440x900 Screenshots + Narrated 1920x1080 30fps MP4 Demo
-for ShieldVault BNB against the live GitHub Pages deployment.
+for ShieldVault BNB v2.0 against the live GitHub Pages deployment.
 """
 
 import asyncio
@@ -21,7 +21,7 @@ LIVE_URL = sys.argv[1] if len(sys.argv) > 1 else "https://dividendforensics.gith
 OUT_ROOT = Path(r"D:\Hackathons\12_BNB_Privacy_Hackathon_2027-01")
 SHOT_DIR = OUT_ROOT / "screenshots"
 VIDEO_DIR = OUT_ROOT / "video"
-WORK_DIR = Path(r"D:\tmp\shieldvault-video-work")
+WORK_DIR = Path(r"D:\tmp\shieldvault-v2-video-work")
 FFMPEG = r"D:\Tools\ffmpeg\ffmpeg.exe"
 FFPROBE = r"D:\Tools\ffmpeg\ffprobe.exe"
 
@@ -31,37 +31,37 @@ for d in (SHOT_DIR, VIDEO_DIR, WORK_DIR):
 NARRATION_CHAPTERS = [
     (
         "c1_intro",
-        "Welcome to ShieldVault BNB, built fresh for the BNB Chain Privacy Hackathon AnomaPay track. "
-        "It lets DAOs and teams run private multi-recipient USDT payroll on BNB Chain while keeping full auditability.",
-        "01  OVERVIEW  |  ShieldVault BNB on AnomaPay x Privacy Pools",
+        "Welcome to ShieldVault BNB version two, built fresh for the BNB Chain Privacy Hackathon AnomaPay track. "
+        "It pairs real secp256k1 Pedersen commitments and Fiat-Shamir Schnorr zero-knowledge proofs with clean compliance.",
+        "01  OVERVIEW  |  ShieldVault BNB v2.0 · Real secp256k1 Pedersen NIZK",
     ),
     (
         "c2_shield",
-        "In the Shielded Payroll Studio, each contributor receives a checksummed AnomaPay pay-address "
-        "with exact micro-USDT integer accounting. When you mint the batch, the left BscScan X-Ray shows only "
-        "opaque SHA-256 commitments and Merkle roots, with zero exposed amounts or identities.",
-        "02  SHIELD & X-RAY  |  0 Leaked Amounts or Identities on BscScan",
+        "In the Shielded Payroll Studio, each payout becomes a thirty-three-byte compressed elliptic-curve point "
+        "with a live homomorphic balance proof verifying total conservation in milliseconds while leaking zero salaries. "
+        "Click any leaf on the interactive SVG Merkle tree to trace its cryptographic inclusion path live.",
+        "02  PEDERSEN NIZK & MERKLE TREE  |  0 Leaked Salaries on BscScan",
     ),
     (
         "c3_redteam",
-        "In the Nullifier Red-Team Lab, we claim Elena's shielded note cleanly, then launch a simulated "
-        "double-spend replay attack. The vault blocks it deterministically. Toggling the sanctioned exclusion list "
-        "also enforces Privacy Pools association-set compliance instantly.",
+        "In the Nullifier Red-Team Lab, we claim Elena's shielded note, then launch a double-spend replay attack. "
+        "The vault blocks it deterministically, and toggling the sanctioned exclusion list enforces Privacy Pools "
+        "association-set compliance immediately.",
         "03  RED-TEAM LAB  |  Double-Spend & Sanctioned Deposit Blocked",
     ),
     (
         "c4_audit",
-        "For regulators or accountants, the Selective-Disclosure Auditor issues a single-recipient viewing-key "
-        "receipt. It verifies Elena's payout against the Merkle root while keeping every sibling salary redacted. "
-        "Injecting a one-dollar forgery triggers instant tamper detection.",
-        "04  AUDITOR KEY  |  REDACTED Siblings & Tamper Detection",
+        "The five-check elliptic-curve auditor issues a single-recipient viewing-key receipt verifying both the "
+        "Pedersen opening and the batch Schnorr conservation proof while keeping every sibling salary redacted. "
+        "Injecting a one-dollar forgery triggers double forgery detection instantly.",
+        "04  5-CHECK EC AUDITOR  |  Double Forgery Caught Simultaneously",
     ),
     (
         "c5_proofs",
-        "Finally, four core invariants are formally proved UNSAT with the Z3 SMT solver, backed by two hundred "
-        "fast-check fuzz runs and the Solidity zero-eight-twenty-four ShieldVaultPool anchor contract for BNB Testnet. "
-        "Try ShieldVault BNB live today with zero wallet required.",
-        "05  FORMAL PROOFS  |  Z3 4/4 UNSAT & Solidity 0.8.24 Anchor",
+        "Finally, six core invariants are formally proved UNSAT with Z3, cross-verified by an independent Python "
+        "differential oracle matching TypeScript bit-for-bit, and anchored by clean Solidity zero-eight-twenty-four "
+        "bytecode with zero warnings and one-click BSC Testnet ninety-seven deployment.",
+        "05  Z3 6/6 · ORACLE · SOLC 0.8.24  |  TS === Python secp256k1",
     ),
 ]
 
@@ -70,7 +70,7 @@ async def synth_chapters():
     audio_info = []
     for key, text, caption in NARRATION_CHAPTERS:
         mp3_path = WORK_DIR / f"{key}.mp3"
-        comm = edge_tts.Communicate(text=text, voice="en-US-AndrewNeural", rate="+4%")
+        comm = edge_tts.Communicate(text=text, voice="en-US-AndrewNeural", rate="+5%")
         await comm.save(str(mp3_path))
         probe = subprocess.check_output(
             [
@@ -104,7 +104,7 @@ async def capture_qa_and_video(audio_info):
         page_qa.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
         page_qa.on("pageerror", lambda err: page_errors.append(str(err)))
 
-        await page_qa.goto(LIVE_URL, wait_until="networkidle", timeout=45000)
+        await page_qa.goto(LIVE_URL, wait_until="networkidle", timeout=60000)
         await page_qa.wait_for_timeout(1200)
 
         overflow = await page_qa.evaluate(
@@ -112,9 +112,13 @@ async def capture_qa_and_video(audio_info):
         )
         print(f"QA_OVERFLOW={overflow}")
 
-        # Screenshot 1: Shield & X-Ray
-        await page_qa.evaluate("window.scrollTo(0, 320)")
-        await page_qa.wait_for_timeout(400)
+        body_t1 = await page_qa.inner_text("body")
+        assert "HOMOMORPHIC BALANCE NIZK [VERIFIED]" in body_t1, "Expected NIZK VERIFIED banner!"
+        assert "TS ≡ Python Oracle" in body_t1, "Expected Oracle pill!"
+
+        # Screenshot 1: NIZK + Public X-Ray + Interactive Merkle Tree
+        await page_qa.evaluate("window.scrollTo(0, 620)")
+        await page_qa.wait_for_timeout(450)
         await page_qa.screenshot(path=str(SHOT_DIR / "01-shield-payroll-xray.png"))
 
         # Tab 2: Claim + Double-spend attack
@@ -130,36 +134,38 @@ async def capture_qa_and_video(audio_info):
         await page_qa.wait_for_timeout(300)
         await page_qa.screenshot(path=str(SHOT_DIR / "02-nullifier-double-spend-defense.png"))
 
-        # Check sanctioned toggle
         await page_qa.locator('input[type="checkbox"]').first.check()
         await page_qa.wait_for_timeout(250)
         body_t2_sanc = await page_qa.inner_text("body")
         assert "SANCTIONED_DEPOSIT_REJECTED" in body_t2_sanc, "Expected SANCTIONED_DEPOSIT_REJECTED!"
 
-        # Tab 3: Selective Disclosure Auditor + Tamper Test
-        await page_qa.get_by_role("button", name="3. Selective-Disclosure Auditor").click()
-        await page_qa.wait_for_timeout(400)
+        # Tab 3: 5-Check EC Selective Disclosure Auditor + Double Forgery Check
+        await page_qa.get_by_role("button", name="3. 5-Check EC Auditor").click()
+        await page_qa.wait_for_timeout(450)
         body_t3 = await page_qa.inner_text("body")
-        assert "AUDITOR VERIFIED" in body_t3 and "REDACTED" in body_t3, "Expected VERIFIED + REDACTED!"
+        assert "VERIFIED (5/5)" in body_t3 and "REDACTED" in body_t3, "Expected 5/5 VERIFIED + REDACTED!"
         await page_qa.evaluate("window.scrollTo(0, 420)")
-        await page_qa.wait_for_timeout(300)
+        await page_qa.wait_for_timeout(350)
         await page_qa.screenshot(path=str(SHOT_DIR / "03-selective-disclosure-auditor.png"))
 
         await page_qa.get_by_role("button", name="Inject 1-Byte Tamper (+1 USDT Forgery)").click()
-        await page_qa.wait_for_timeout(250)
+        await page_qa.wait_for_timeout(300)
         body_t3_tamper = await page_qa.inner_text("body")
-        assert "TAMPER DETECTED" in body_t3_tamper, "Expected TAMPER DETECTED!"
+        assert "DOUBLE FORGERY CAUGHT" in body_t3_tamper, "Expected DOUBLE FORGERY CAUGHT!"
 
-        # Tab 4: Z3 Proofs & Solidity
-        await page_qa.get_by_role("button", name="4. Z3 Proofs & Solidity Anchor").click()
+        # Tab 4: Z3 6/6, Differential Oracle & Compiled Solidity 0.8.24
+        await page_qa.get_by_role("button", name="4. Z3 6/6, Oracle & Solidity").click()
         await page_qa.wait_for_timeout(400)
-        await page_qa.evaluate("window.scrollTo(0, 390)")
+        body_t4 = await page_qa.inner_text("body")
+        assert "6/6 PROVED (UNSAT)" in body_t4, "Expected Z3 6/6!"
+        assert "CROSS_LANGUAGE_MATCH" in body_t4, "Expected Oracle CROSS_LANGUAGE_MATCH!"
+        await page_qa.evaluate("window.scrollTo(0, 430)")
         await page_qa.wait_for_timeout(350)
         await page_qa.screenshot(path=str(SHOT_DIR / "04-z3-proofs-and-solidity.png"))
 
         await ctx_qa.close()
 
-        # Pass 2: Record smooth 1920x1080 live browser video timed to narration chapters
+        # Pass 2: Smooth 1920x1080 live browser video timed to narration
         rec_dir = WORK_DIR / "raw_video"
         rec_dir.mkdir(parents=True, exist_ok=True)
         ctx_vid = await browser.new_context(
@@ -168,26 +174,22 @@ async def capture_qa_and_video(audio_info):
             record_video_size={"width": 1920, "height": 1080},
         )
         pv = await ctx_vid.new_page()
-        await pv.goto(LIVE_URL, wait_until="networkidle", timeout=45000)
+        await pv.goto(LIVE_URL, wait_until="networkidle", timeout=60000)
         await pv.wait_for_timeout(500)
 
         # Chapter 1: Intro Hero
         await pv.evaluate("window.scrollTo({top: 0, behavior: 'smooth'})")
         await pv.wait_for_timeout(int(audio_info[0]["duration"] * 1000))
 
-        # Chapter 2: Shield & Public X-Ray
-        await pv.get_by_role("button", name="1. Shield & Public X-Ray").click()
-        await pv.wait_for_timeout(500)
-        await pv.get_by_role("button", name="Bug Bounty Payout (8,500 USDT)").click()
-        await pv.wait_for_timeout(1200)
-        await pv.get_by_role("button", name="Global DAO Payroll (25,000 USDT)").click()
-        await pv.wait_for_timeout(800)
-        await pv.evaluate("window.scrollTo({top: 460, behavior: 'smooth'})")
-        rem2 = max(1000, int(audio_info[1]["duration"] * 1000) - 2500)
+        # Chapter 2: NIZK Banner + Public X-Ray + Interactive Merkle Tree
+        await pv.evaluate("window.scrollTo({top: 660, behavior: 'smooth'})")
+        await pv.wait_for_timeout(3500)
+        await pv.evaluate("window.scrollTo({top: 1080, behavior: 'smooth'})")
+        rem2 = max(1000, int(audio_info[1]["duration"] * 1000) - 3500)
         await pv.wait_for_timeout(rem2)
 
         # Chapter 3: Red-Team Lab
-        await pv.evaluate("window.scrollTo({top: 300, behavior: 'smooth'})")
+        await pv.evaluate("window.scrollTo({top: 280, behavior: 'smooth'})")
         await pv.get_by_role("button", name="2. Nullifier & Red-Team Lab").click()
         await pv.wait_for_timeout(1500)
         await pv.get_by_role("button", name="Generate Proof & Claim Note").click()
@@ -198,22 +200,22 @@ async def capture_qa_and_video(audio_info):
         rem3 = max(1000, int(audio_info[2]["duration"] * 1000) - 6000)
         await pv.wait_for_timeout(rem3)
 
-        # Chapter 4: Selective Disclosure Auditor
-        await pv.get_by_role("button", name="3. Selective-Disclosure Auditor").click()
+        # Chapter 4: 5-Check EC Auditor
+        await pv.get_by_role("button", name="3. 5-Check EC Auditor").click()
         await pv.wait_for_timeout(1500)
-        await pv.evaluate("window.scrollTo({top: 380, behavior: 'smooth'})")
-        await pv.wait_for_timeout(2500)
+        await pv.evaluate("window.scrollTo({top: 390, behavior: 'smooth'})")
+        await pv.wait_for_timeout(3000)
         await pv.get_by_role("button", name="Inject 1-Byte Tamper (+1 USDT Forgery)").click()
-        rem4 = max(1000, int(audio_info[3]["duration"] * 1000) - 4000)
+        rem4 = max(1000, int(audio_info[3]["duration"] * 1000) - 4500)
         await pv.wait_for_timeout(rem4)
 
-        # Chapter 5: Z3 Proofs & Solidity
-        await pv.get_by_role("button", name="4. Z3 Proofs & Solidity Anchor").click()
+        # Chapter 5: Z3 6/6, Oracle & Compiled Solidity
+        await pv.get_by_role("button", name="4. Z3 6/6, Oracle & Solidity").click()
         await pv.wait_for_timeout(1000)
-        await pv.evaluate("window.scrollTo({top: 340, behavior: 'smooth'})")
-        await pv.wait_for_timeout(max(1500, int(audio_info[4]["duration"] * 1000) - 3500))
-        await pv.evaluate("window.scrollTo({top: 760, behavior: 'smooth'})")
-        await pv.wait_for_timeout(2500)
+        await pv.evaluate("window.scrollTo({top: 380, behavior: 'smooth'})")
+        await pv.wait_for_timeout(max(1500, int(audio_info[4]["duration"] * 1000) - 4500))
+        await pv.evaluate("window.scrollTo({top: 900, behavior: 'smooth'})")
+        await pv.wait_for_timeout(3500)
 
         video_obj = pv.video
         await ctx_vid.close()
@@ -233,7 +235,6 @@ async def capture_qa_and_video(audio_info):
 
 
 def build_final_mp4(raw_webm: Path, audio_info):
-    # Concat all narration mp3s cleanly with 0.35s gap padding
     concat_list = WORK_DIR / "audio_concat.txt"
     lines = []
     t_cursor = 0.0
@@ -273,7 +274,6 @@ def build_final_mp4(raw_webm: Path, audio_info):
     srt_escaped = str(srt_path).replace("\\", "/").replace(":", "\\:")
 
     out_mp4 = VIDEO_DIR / "shieldvault-bnb-demo-narrated.mp4"
-    # Normalize audio to studio loudness (~-16 LUFS) and burn crisp bottom-third chapter bar
     cmd = [
         FFMPEG,
         "-y",
@@ -310,7 +310,6 @@ def build_final_mp4(raw_webm: Path, audio_info):
     subprocess.run(cmd, check=True)
     print(f"FINAL_MP4={out_mp4}")
 
-    # Verify volume & duration
     probe_json = subprocess.check_output(
         [
             FFPROBE,

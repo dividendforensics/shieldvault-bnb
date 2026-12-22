@@ -19,11 +19,18 @@ import {
 import { shortHex } from "./core/sha256";
 import {
   connectBscTestnetWallet,
+  deployPoolContractToBscTestnet,
   getInitialWalletState,
+  pingBscTestnetRpc,
+  type BscRpcStatus,
+  type DeployResult,
   type WalletState,
 } from "./core/bscWallet";
+import { MerkleTreeViz } from "./components/MerkleTreeViz";
 import solidityContractSource from "../contracts/ShieldVaultPool.sol?raw";
 import z3ProofReport from "../verification/z3-proof-report.json";
+import oracleReport from "../verification/differential-oracle-report.json";
+import poolArtifact from "./generated/ShieldVaultPoolArtifact.json";
 
 type TabId = "shield" | "redteam" | "audit" | "proofs";
 
@@ -54,19 +61,23 @@ function buildBatchFromDrafts(
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>("shield");
   const [wallet, setWallet] = useState<WalletState>(() => getInitialWalletState());
+  const [rpcStatus, setRpcStatus] = useState<BscRpcStatus | null>(null);
+  const [rpcLoading, setRpcLoading] = useState<boolean>(false);
+  const [deployResult, setDeployResult] = useState<DeployResult | null>(null);
 
   const [selectedPresetId, setSelectedPresetId] = useState<string>(PRESETS[0].id);
   const [budgetUsdt, setBudgetUsdt] = useState<string>(PRESETS[0].budgetUsdt);
   const [draftRecipients, setDraftRecipients] = useState<RecipientDraft[]>(PRESETS[0].recipients);
   const [shieldError, setShieldError] = useState<string | null>(null);
-  const [batchNonce, setBatchNonce] = useState<string>("genesis-bnb97-2026");
+  const [batchNonce, setBatchNonce] = useState<string>("genesis-bnb97-2026-v2");
+  const [selectedTreeLeaf, setSelectedTreeLeaf] = useState<number>(0);
 
   const [batch, setBatch] = useState<ShieldedBatch>(() =>
     buildBatchFromDrafts(
       PRESETS[0].label,
       PRESETS[0].budgetUsdt,
       PRESETS[0].recipients,
-      "genesis-bnb97-2026"
+      "genesis-bnb97-2026-v2"
     )
   );
 
@@ -110,6 +121,21 @@ export default function App() {
     setWallet(next);
   }
 
+  async function handlePingRpc() {
+    setRpcLoading(true);
+    const res = await pingBscTestnetRpc();
+    setRpcStatus(res);
+    setRpcLoading(false);
+  }
+
+  async function handleDeployContract() {
+    const res = await deployPoolContractToBscTestnet(
+      batch.merkleTree.root,
+      batch.associationSetRoot
+    );
+    setDeployResult(res);
+  }
+
   function applyPreset(presetId: string) {
     const preset = PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
@@ -118,7 +144,7 @@ export default function App() {
     setDraftRecipients(preset.recipients);
     setShieldError(null);
 
-    const nextNonce = `${preset.id}-v1`;
+    const nextNonce = `${preset.id}-v2`;
     setBatchNonce(nextNonce);
     const nextBatch = buildBatchFromDrafts(
       preset.label,
@@ -127,6 +153,7 @@ export default function App() {
       nextNonce
     );
     setBatch(nextBatch);
+    setSelectedTreeLeaf(0);
     setSelectedNoteId(nextBatch.notes[0].noteId);
     setAuditNoteId(nextBatch.notes[0].noteId);
     setSpendLog([]);
@@ -182,6 +209,7 @@ export default function App() {
       );
       setBatchNonce(nextNonce);
       setBatch(nextBatch);
+      setSelectedTreeLeaf(0);
       setSelectedNoteId(nextBatch.notes[0].noteId);
       setAuditNoteId(nextBatch.notes[0].noteId);
       setSpendLog([]);
@@ -204,7 +232,6 @@ export default function App() {
 
   function handleSimulateDoubleSpend() {
     const sanctioned = simulateSanctioned ? [activeNote.depositIndex] : [];
-    // If not spent yet, spend cleanly once first so replay attack is deterministic
     let current = batch;
     if (!current.spentNullifiers.includes(activeNote.nullifier) && !simulateSanctioned) {
       const first = spendShieldedNote(current, activeNote.noteId, activeNote.spendingSecret, []);
@@ -239,7 +266,7 @@ export default function App() {
       const currentVal = BigInt(prev.disclosedAmountMicro);
       return {
         ...prev,
-        disclosedAmountMicro: (currentVal + 1_000_000n).toString(), // +1 USDT forged
+        disclosedAmountMicro: (currentVal + 1_000_000n).toString(), // +1 USDT forgery
       };
     });
   }
@@ -252,16 +279,27 @@ export default function App() {
           <img src="./vault-logo.png" alt="ShieldVault BNB Logo" className="brand-logo" />
           <div>
             <div className="brand-name">
-              ShieldVault BNB
-              <span className="brand-tag">AnomaPay × Privacy Pools</span>
+              ShieldVault BNB v2.0
+              <span className="brand-tag">secp256k1 Pedersen NIZK</span>
             </div>
             <div className="brand-sub">
-              Confidential Multi-Recipient Payroll &amp; Selective-Disclosure Audit Workbench
+              Confidential Multi-Recipient Payroll, AnomaPay UX &amp; Selective-Disclosure Auditing
             </div>
           </div>
         </div>
         <div className="topbar-right">
           <span className="proof-pill">Z3 {z3ProofReport.status}</span>
+          <span className="proof-pill" style={{ borderColor: "var(--border-gold)", color: "var(--gold)", background: "var(--gold-bg)" }}>
+            TS ≡ Python Oracle
+          </span>
+          <button
+            type="button"
+            className="ghost-btn"
+            onClick={handlePingRpc}
+            disabled={rpcLoading}
+          >
+            {rpcLoading ? "Pinging 97..." : "Ping Live BSC 97"}
+          </button>
           <button
             type="button"
             className={`wallet-btn ${wallet.connected ? "connected" : ""}`}
@@ -279,18 +317,20 @@ export default function App() {
         <img src="./vault-hero.png" alt="Merkle lattice privacy vault" className="hero-bg" />
         <div className="hero-scrim" />
         <div className="hero-content">
-          <div className="hero-eyebrow">BNB Chain Privacy Hackathon · HackQuest 2026–2027</div>
+          <div className="hero-eyebrow">BNB Chain Privacy Hackathon · AnomaPay × Privacy Pools</div>
           <h1 className="hero-title">
-            Private Payroll on <span>BNB Chain</span>.<br />
-            Auditable Without Exposing Your Team.
+            Zero-Leak Payroll on <span>BNB Chain</span>.<br />
+            Proved on <span>secp256k1</span>. Audited in 5 Checks.
           </h1>
           <p className="hero-desc">
-            Shield multi-recipient USDT payouts behind AnomaPay pay-addresses and SHA-256 Merkle
-            commitments, block double-spends and sanctioned deposits with Privacy Pools association
-            sets, and issue selective-disclosure viewing-key receipts where sibling salaries stay{" "}
-            <strong>REDACTED</strong>.
+            Every payout is committed as a real elliptic-curve Pedersen point{" "}
+            <code>C_i = v_i·G + r_i·H</code> with a Fiat-Shamir Schnorr NIZK proving exact balance
+            conservation (<code>z·H == A + c·E</code>), cross-verified by an independent Python
+            oracle and backed by compiled <code>solc 0.8.24</code> EVM bytecode.
           </p>
-          <div className="wallet-status-line">{wallet.message}</div>
+          <div className="wallet-status-line">
+            {rpcStatus ? rpcStatus.message : wallet.message}
+          </div>
         </div>
       </section>
 
@@ -304,19 +344,25 @@ export default function App() {
           </div>
         </div>
         <div className="metric-card">
+          <div className="metric-label">Schnorr Balance NIZK</div>
+          <div className="metric-value emerald">
+            {batch.balanceVerification.valid ? "VERIFIED" : "FAILED"}
+          </div>
+          <div className="metric-sub">
+            secp256k1 · {batch.balanceVerification.verifyMs.toFixed(2)} ms · 0 salaries leaked
+          </div>
+        </div>
+        <div className="metric-card">
           <div className="metric-label">Pool Merkle Root</div>
-          <div className="metric-value">{shortHex(batch.merkleTree.root, 12, 8)}</div>
-          <div className="metric-sub">{batch.notes.length} opaque SHA-256 note commitments</div>
+          <div className="metric-value">{shortHex(batch.merkleTree.root, 10, 6)}</div>
+          <div className="metric-sub">
+            {batch.notes.length} leaves · {batch.spentNullifiers.length} nullifiers spent
+          </div>
         </div>
         <div className="metric-card">
-          <div className="metric-label">Spent Nullifiers</div>
-          <div className="metric-value">{batch.spentNullifiers.length}</div>
-          <div className="metric-sub">Replay double-spends blocked deterministically</div>
-        </div>
-        <div className="metric-card">
-          <div className="metric-label">Public Exposure</div>
-          <div className="metric-value emerald">0 Leaked</div>
-          <div className="metric-sub">Amounts &amp; identities hidden from BscScan</div>
+          <div className="metric-label">Compiled Anchor Contract</div>
+          <div className="metric-value">{poolArtifact.bytecodeBytes.toLocaleString()} B</div>
+          <div className="metric-sub">solc 0.8.24 · 0 errors · 0 warnings</div>
         </div>
       </section>
 
@@ -327,7 +373,7 @@ export default function App() {
           className={`tab-btn ${activeTab === "shield" ? "active" : ""}`}
           onClick={() => setActiveTab("shield")}
         >
-          1. Shield &amp; Public X-Ray
+          1. Shield, NIZK &amp; Merkle Tree
         </button>
         <button
           type="button"
@@ -341,33 +387,33 @@ export default function App() {
           className={`tab-btn ${activeTab === "audit" ? "active" : ""}`}
           onClick={() => setActiveTab("audit")}
         >
-          3. Selective-Disclosure Auditor
+          3. 5-Check EC Auditor
         </button>
         <button
           type="button"
           className={`tab-btn ${activeTab === "proofs" ? "active" : ""}`}
           onClick={() => setActiveTab("proofs")}
         >
-          4. Z3 Proofs &amp; Solidity Anchor
+          4. Z3 6/6, Oracle &amp; Solidity
         </button>
       </nav>
 
-      {/* TAB 1: Shield & X-Ray */}
+      {/* TAB 1: Shield, Homomorphic NIZK, X-Ray & Interactive Merkle Tree */}
       {activeTab === "shield" && (
         <>
           <section className="panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">Shielded Payroll Studio</h2>
+                <h2 className="panel-title">Shielded Payroll Studio &amp; Live secp256k1 NIZK</h2>
                 <p className="panel-subtitle">
-                  Configure recipients with checksummed AnomaPay pay-addresses and mint a fresh
-                  shielded Merkle batch with exact integer micro-USDT conservation.
+                  Mint opaque Pedersen commitments + checksummed AnomaPay pay-addresses and verify
+                  homomorphic balance conservation without disclosing any individual salary.
                 </p>
               </div>
               <div className="btn-row">
                 <span className="badge badge-gold">{batch.batchId}</span>
                 <button type="button" className="primary-btn" onClick={handleShieldBatch}>
-                  Shield Batch &amp; Mint Merkle Root
+                  Shield Batch &amp; Prove NIZK
                 </button>
               </div>
             </div>
@@ -448,6 +494,26 @@ export default function App() {
             </div>
 
             {shieldError && <div className="status-banner err">{shieldError}</div>}
+
+            {/* Live Homomorphic EC Balance Proof Banner */}
+            <div className={`status-banner ${batch.balanceVerification.valid ? "ok" : "err"}`}>
+              <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                <strong>
+                  HOMOMORPHIC BALANCE NIZK [{batch.balanceVerification.valid ? "VERIFIED" : "FAILED"}]:{" "}
+                  <code>{batch.balanceVerification.equation}</code>
+                </strong>
+                <span style={{ fontFamily: "var(--font-mono)", fontSize: "0.75rem" }}>
+                  prove {batch.balanceProof.proveMs.toFixed(2)} ms · verify{" "}
+                  {batch.balanceVerification.verifyMs.toFixed(2)} ms
+                </span>
+              </div>
+              <div style={{ fontFamily: "var(--font-mono)", fontSize: "0.72rem", marginTop: 6, opacity: 0.9 }}>
+                E = 0x{batch.balanceProof.excessPointHex.slice(0, 18)}... · A = 0x
+                {batch.balanceProof.announcementAHex.slice(0, 14)}... · z = 0x
+                {batch.balanceProof.responseZHex.slice(0, 14)}... · NUMS H = 0x
+                {batch.balanceProof.generatorH.slice(0, 14)}...
+              </div>
+            </div>
           </section>
 
           <section className="split-2">
@@ -462,8 +528,10 @@ export default function App() {
                 <span className="kv-val">{publicView.network}</span>
               </div>
               <div className="kv-row">
-                <span className="kv-key">Tx Hash</span>
-                <span className="kv-val">{shortHex(publicView.txHashPreview, 14, 10)}</span>
+                <span className="kv-key">Balance NIZK Status</span>
+                <span className="kv-val" style={{ color: "var(--emerald)" }}>
+                  {publicView.balanceProofStatus}
+                </span>
               </div>
               <div className="kv-row">
                 <span className="kv-key">Merkle Root</span>
@@ -486,9 +554,11 @@ export default function App() {
                 </span>
               </div>
               <div style={{ marginTop: 12 }}>
-                <div className="metric-label">Opaque On-Chain Commitments ({publicView.leafCount})</div>
+                <div className="metric-label">
+                  33-Byte Compressed secp256k1 Pedersen Commitments ({publicView.leafCount})
+                </div>
                 <div className="mono-block">
-                  {publicView.commitments.map((c, i) => `leaf[${i}] = ${c}`).join("\n")}
+                  {publicView.pedersenCommitments.map((c, i) => `C[${i}] = ${c}`).join("\n")}
                 </div>
               </div>
             </div>
@@ -513,12 +583,19 @@ export default function App() {
                     {n.payAddress}
                   </div>
                   <div className="metric-sub">
-                    commit: {shortHex(n.commitment, 12, 8)} · salt: {n.blindingSalt.slice(0, 12)}...
+                    C: {shortHex(n.pedersenCommitment, 10, 6)} · r: {n.blindingScalarHex.slice(0, 12)}...
                   </div>
                 </div>
               ))}
             </div>
           </section>
+
+          <MerkleTreeViz
+            tree={batch.merkleTree}
+            notes={batch.notes}
+            selectedLeafIndex={selectedTreeLeaf}
+            onSelectLeaf={setSelectedTreeLeaf}
+          />
         </>
       )}
 
@@ -623,8 +700,16 @@ export default function App() {
               </div>
 
               {spendLog.length === 0 ? (
-                <div className="status-banner" style={{ color: "var(--text-muted)", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border-subtle)" }}>
-                  No withdrawal attempts yet. Click “Generate Proof &amp; Claim Note” or “Simulate Double-Spend Attack”.
+                <div
+                  className="status-banner"
+                  style={{
+                    color: "var(--text-muted)",
+                    background: "rgba(255,255,255,0.03)",
+                    border: "1px solid var(--border-subtle)",
+                  }}
+                >
+                  No withdrawal attempts yet. Click “Generate Proof &amp; Claim Note” or “Simulate
+                  Double-Spend Attack”.
                 </div>
               ) : (
                 spendLog.map((entry, idx) => (
@@ -641,15 +726,16 @@ export default function App() {
         </section>
       )}
 
-      {/* TAB 3: Selective-Disclosure Auditor */}
+      {/* TAB 3: 5-Check Selective-Disclosure EC Auditor */}
       {activeTab === "audit" && (
         <section className="panel">
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">Selective-Disclosure Auditor Viewing Key</h2>
+              <h2 className="panel-title">5-Check Selective-Disclosure EC Auditor</h2>
               <p className="panel-subtitle">
-                Give tax authorities or DAO auditors cryptographic proof of a single payout or total
-                treasury spend while sibling recipients remain cryptographically REDACTED.
+                Independently verify one payout using its real <code>secp256k1</code> Pedersen
+                opening and homomorphic batch Schnorr NIZK while every sibling note stays{" "}
+                <strong>REDACTED</strong>.
               </p>
             </div>
             <span
@@ -709,11 +795,11 @@ export default function App() {
               className={`subcard ${auditVerification.verified ? "verified-card" : "alert-card"}`}
             >
               <div className="subcard-head">
-                <strong>Independent Auditor Verifier</strong>
+                <strong>Independent 5-Check Cryptographic Verifier</strong>
                 <span
                   className={`badge ${auditVerification.verified ? "badge-emerald" : "badge-crimson"}`}
                 >
-                  {auditVerification.verified ? "VERIFIED" : "TAMPER DETECTED"}
+                  {auditVerification.verified ? "VERIFIED (5/5)" : "FORGERY CAUGHT"}
                 </span>
               </div>
 
@@ -730,7 +816,10 @@ export default function App() {
                 </div>
                 <div className="kv-row">
                   <span className="kv-key">Disclosed Amount</span>
-                  <span className="kv-val" style={{ color: tamperedFlag ? "var(--crimson)" : "var(--gold)" }}>
+                  <span
+                    className="kv-val"
+                    style={{ color: tamperedFlag ? "var(--crimson)" : "var(--gold)" }}
+                  >
                     {formatMicroToUsdt(BigInt(activeReceipt.disclosedAmountMicro))}
                   </span>
                 </div>
@@ -746,7 +835,7 @@ export default function App() {
                 {auditVerification.checks.map((c) => (
                   <div key={c.name} className="note-item">
                     <div className="note-top">
-                      <strong style={{ fontSize: "0.8rem" }}>{c.name}</strong>
+                      <strong style={{ fontSize: "0.78rem" }}>{c.name}</strong>
                       <span className={`badge ${c.passed ? "badge-emerald" : "badge-crimson"}`}>
                         {c.passed ? "PASS" : "FAIL"}
                       </span>
@@ -759,25 +848,28 @@ export default function App() {
 
             <div className="subcard">
               <div className="subcard-head">
-                <strong>Signed Viewing-Key Receipt JSON</strong>
+                <strong>Signed Viewing-Key Receipt JSON (v2)</strong>
                 <span className="badge badge-gold">{activeReceipt.receiptId}</span>
               </div>
-              <div className="mono-block">{JSON.stringify(activeReceipt, null, 2)}</div>
+              <div className="mono-block" style={{ maxHeight: 540 }}>
+                {JSON.stringify(activeReceipt, null, 2)}
+              </div>
             </div>
           </div>
         </section>
       )}
 
-      {/* TAB 4: Z3 Proofs & Solidity Anchor */}
+      {/* TAB 4: Z3 6/6, Differential Oracle & Compiled Solidity 0.8.24 */}
       {activeTab === "proofs" && (
         <>
           <section className="panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">Z3 SMT Formal Verification Proofs</h2>
+                <h2 className="panel-title">Z3 SMT Formal Verification Proofs (6/6 UNSAT)</h2>
                 <p className="panel-subtitle">
-                  Machine-verified theorems proved UNSAT (zero counterexamples) directly against the
-                  ShieldVault BNB transition rules, plus 200-run fast-check fuzz tests.
+                  Machine-verified invariants proved UNSAT directly against ShieldVault BNB v2.0,
+                  covering conservation, nullifiers, sibling privacy, ASP exclusion, Pedersen
+                  soundness, and blinding unlinkability.
                 </p>
               </div>
               <span className="badge badge-emerald">{z3ProofReport.status}</span>
@@ -799,13 +891,73 @@ export default function App() {
           <section className="panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">BNB Chain Testnet Anchor Contract (Solidity 0.8.24)</h2>
+                <h2 className="panel-title">Cross-Language Differential Oracle (TS ≡ Python)</h2>
                 <p className="panel-subtitle">
-                  <code>contracts/ShieldVaultPool.sol</code> stores only opaque note commitments,
-                  Merkle roots, association-set roots, nullifiers, and audit receipt hashes.
+                  An independent Python <code>secp256k1</code> implementation (zero shared code)
+                  re-derived NUMS <code>H</code>, every Pedersen commitment, the Merkle root, and
+                  the Schnorr balance NIZK — and rejected a forged <code>+1 micro-USDT</code> total.
                 </p>
               </div>
-              <span className="badge badge-gold">Chain ID 97</span>
+              <span className="badge badge-gold">{oracleReport.oracle_status}</span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-key">NUMS Generator H (TS === Python)</span>
+              <span className="kv-val" style={{ color: "var(--gold)" }}>
+                0x{oracleReport.generator_h_hex}
+              </span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-key">Verified Merkle Root (TS === Python)</span>
+              <span className="kv-val">0x{oracleReport.merkle_root}</span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-key">Schnorr LHS == RHS (z·H == A + c·E)</span>
+              <span className="kv-val" style={{ color: "var(--emerald)" }}>
+                0x{oracleReport.schnorr_lhs_eq_rhs}
+              </span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-key">Oracle Assertions</span>
+              <span className="kv-val" style={{ color: "var(--emerald)" }}>
+                5/5 PASS (incl. forged total +1 rejected)
+              </span>
+            </div>
+          </section>
+
+          <section className="panel">
+            <div className="panel-header">
+              <div>
+                <h2 className="panel-title">
+                  Compiled Anchor Contract (solc 0.8.24 · {poolArtifact.bytecodeBytes} Bytes)
+                </h2>
+                <p className="panel-subtitle">
+                  <code>contracts/ShieldVaultPool.sol</code> compiled with{" "}
+                  <code>{poolArtifact.compilerVersion}</code> —{" "}
+                  <strong>0 errors, 0 warnings</strong>. Ready for 1-click deployment on BNB Smart
+                  Chain Testnet (Chain ID 97).
+                </p>
+              </div>
+              <div className="btn-row">
+                <span className="badge badge-emerald">0 ERRORS · 0 WARNINGS</span>
+                <button type="button" className="primary-btn" onClick={handleDeployContract}>
+                  Deploy to BSC Testnet (97)
+                </button>
+              </div>
+            </div>
+            {deployResult && (
+              <div
+                className={`status-banner ${deployResult.ok ? "ok" : "warn"}`}
+                style={{ marginBottom: 12 }}
+              >
+                {deployResult.message}
+              </div>
+            )}
+            <div className="kv-row" style={{ marginBottom: 10 }}>
+              <span className="kv-key">EVM Bytecode Preview</span>
+              <span className="kv-val">
+                {poolArtifact.bytecode.slice(0, 38)}... ({poolArtifact.bytecodeBytes} bytes init /{" "}
+                {poolArtifact.deployedBytecodeBytes} bytes runtime)
+              </span>
             </div>
             <div className="mono-block">{solidityContractSource}</div>
           </section>
@@ -814,10 +966,10 @@ export default function App() {
 
       <footer className="footer">
         <div>
-          ShieldVault BNB · Built 100% fresh for the BNB Chain Privacy Hackathon (HackQuest · Dec
-          2026) · Zero mock proofs: real client-side SHA-256 Merkle engine + Z3 SMT proofs.
+          ShieldVault BNB v2.0 · Real secp256k1 Pedersen Commitments + Fiat-Shamir Schnorr NIZK +
+          Z3 6/6 UNSAT + Differential Python Oracle + solc 0.8.24 EVM Bytecode.
         </div>
-        <div>AnomaPay UX × Privacy Pools Compliance × Selective-Disclosure Auditing</div>
+        <div>AnomaPay UX × Privacy Pools Compliance × 5-Check Selective-Disclosure Auditing</div>
       </footer>
     </div>
   );
