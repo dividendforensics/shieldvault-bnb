@@ -69,7 +69,7 @@ async function fetchJson(url: string, init?: RequestInit) {
   const res = await origFetch(url, {
     ...init,
     headers: {
-      "User-Agent": "ShieldVault-BNB-Probe/4.2",
+      "User-Agent": "ShieldVault-BNB-Probe/4.3",
       ...(init?.headers ?? {}),
     },
   });
@@ -119,40 +119,44 @@ async function main() {
   });
 
   // Dummy Permit2 signature strictly for dry estimate-fee / estimate-duration quoting (never broadcast!)
+  // AnomaPay v2 backend requires Base64-encoded 32-byte nonce and Base64-encoded 65-byte signature.
+  const dummyNonceB64 = Buffer.alloc(32, 1).toString("base64");
+  const dummySigB64 = Buffer.concat([Buffer.alloc(64, 0x11), Buffer.from([0x1b])]).toString("base64");
   const dummyPermit2 = {
     deadline: Math.floor(Date.now() / 1000) + 1800,
-    nonce: "1",
-    signature: `0x${"11".repeat(64)}1b`,
+    nonce: dummyNonceB64,
+    signature: dummySigB64,
   };
   const parameters = builder.buildMintParameters(mintResources, dummyPermit2, demoEvmAddr, usdt.address, keyring);
   const formattedParams = formatParametersV2(parameters);
 
-  // Live POST estimate-fee (try fee_token first, fallback feeToken if schema asks)
-  let estimateFee = await fetchJson(`${BACKEND_URL}/transactions/bsc/estimate-fee`, {
+  // Live POST estimate-fee: feeToken MUST be the BSC token contract address (not symbol "USDT").
+  const feeFieldUsed = "feeToken";
+  const estimateFee = await fetchJson(`${BACKEND_URL}/transactions/bsc/estimate-fee`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ fee_token: "USDT", transaction: formattedParams }, bigIntReplacer),
+    body: JSON.stringify({ feeToken: usdt.address, transaction: formattedParams }, bigIntReplacer),
   });
-  let feeFieldUsed = "fee_token";
-  if (!estimateFee.ok) {
-    const retry = await fetchJson(`${BACKEND_URL}/transactions/bsc/estimate-fee`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ feeToken: "USDT", transaction: formattedParams }, bigIntReplacer),
-    });
-    if (retry.ok) {
-      estimateFee = retry;
-      feeFieldUsed = "feeToken";
-    } else {
-      estimateFee = { ...estimateFee, retryCamelStatus: retry.status, retryCamelJson: retry.json } as typeof estimateFee;
-    }
-  }
 
   const estimateDuration = await fetchJson(`${BACKEND_URL}/transactions/bsc/estimate-duration`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(formattedParams, bigIntReplacer),
   });
+
+  // Assert core live probes returned HTTP 200 OK (fail non-zero otherwise)
+  const coreChecks: Array<[string, number]> = [
+    ["health", health.status],
+    ["configurations", configRes.status],
+    ["usdtPrice", priceRes.status],
+    ["estimateFee", estimateFee.status],
+    ["estimateDuration", estimateDuration.status],
+  ];
+  for (const [name, status] of coreChecks) {
+    if (status !== 200) {
+      throw new Error(`AnomaPay v2 live probe ${name} returned HTTP ${status} (expected 200)!`);
+    }
+  }
 
   // Galileo v2 Indexer probes (ephemeral key — never real user key)
   const galileoHealth = await fetchJson(`${INDEXER_URL}/health`);

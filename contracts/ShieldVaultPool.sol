@@ -9,7 +9,7 @@ interface IBEP20Minimal {
 
 /**
  * @title ShieldVaultPool
- * @notice Real BEP-20 custody pool for ShieldVault BNB v4.2 featuring:
+ * @notice Real BEP-20 custody pool for ShieldVault BNB v4.3 featuring:
  *         1. Real BEP-20 USDT deposit/withdrawal custody with balance-delta verification,
  *            onlyOperator batch deposits, duplicate-root rejection, and per-batch rootBalance cap.
  *         2. On-chain binary SHA-256 Merkle root computation (EVM precompile 0x02),
@@ -24,11 +24,16 @@ interface IBEP20Minimal {
  *         5. Strict ReentrancyGuard & onlyOperator deposit/association/receipt governance.
  *
  *         Honest privacy & cryptographic scope note:
- *         - Deposits hide individual recipients and amounts inside opaque 32-byte boundLeaf digests.
- *         - Withdrawals (claimShieldedNote) reveal recipient and amount publicly on-chain via BEP-20
- *           Transfer and ShieldedNoteClaimed events. Full on-chain amount privacy requires AnomaPay's
- *           native BSC Mainnet Protocol Adapter (0x96F77C57a9fD3C3bD9fa249dEd3D81335BFD053b).
- *         - Full secp256k1 64-bit Chaum-Pedersen range proofs, Schnorr balance conservation,
+ *         - Commit-and-Claim Vault model (leafIndex linkability): deposits hide individual recipients
+ *           and amounts inside opaque 32-byte boundLeaf digests, while withdrawals (claimShieldedNote)
+ *           reveal (leafIndex, recipient, amount) publicly on-chain via BEP-20 Transfer and
+ *           ShieldedNoteClaimed events, linking each claimed leaf to its deposit batch. This is a
+ *           commitment-based shielded payroll vault, not an unlinkable mixer. Full on-chain amount
+ *           privacy requires AnomaPay's native BSC Mainnet Protocol Adapter
+ *           (0x96F77C57a9fD3C3bD9fa249dEd3D81335BFD053b).
+ *         - Operator deposit-sum trust boundary: depositBatch verifies exact BEP-20 transfer delta
+ *           and isolates claims per batch via rootBalance[rootUsed], while full secp256k1 64-bit
+ *           Chaum-Pedersen range proofs, Schnorr balance conservation (sum(leaf amounts) == totalAmount),
  *           and Anoma ARM Rust-WASM checks execute off-chain (no Groth16/RISC0 verifier on-chain yet).
  */
 contract ShieldVaultPool {
@@ -192,7 +197,7 @@ contract ShieldVaultPool {
         uint256 totalAmount
     ) external onlyOperator nonReentrant returns (bytes32 computedRoot) {
         if (leaves.length == 0 || leaves.length > 64) revert InvalidLeaves();
-        if (totalAmount == 0 || totalAmount > type(uint64).max) revert InvalidAmount();
+        if (totalAmount == 0 || totalAmount > type(uint128).max) revert InvalidAmount();
         if (newAssociationRoot == bytes32(0)) revert InvalidAssociationSet();
         if (balanceProofHash == bytes32(0) || rangeProofsHash == bytes32(0) || armActionTreeRoot == bytes32(0)) {
             revert InvalidProofHash();

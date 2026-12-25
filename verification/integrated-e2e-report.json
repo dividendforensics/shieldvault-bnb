@@ -1,0 +1,37 @@
+{
+  "status": "PASS",
+  "version": "4.3.0",
+  "environment": "Local Anvil Devchain (Chain ID 97 — 18-Decimal MockBEP20USDT18, NOT live BSC Testnet)",
+  "chainId": 97,
+  "tokenDecimals": 18,
+  "batchId": "BATCH-427195B9",
+  "noteCount": 5,
+  "merkleRoot": "0xafeec3d213eda33061439fd8c0553ab71f948ce0e0a4de1bd79cf7b5a29d5203",
+  "armActionTreeRoot": "0xf77ec9fbefa1283bea9cac9783da1369bb33f14ab6036462994dfe51c98959c0",
+  "anchoredReceiptHash": "0x3fabf6a09382267bd1b4c75d59a8798d1bc41f0f9857ebef32da032a1918c966",
+  "receiptVerifiedChecks": 7,
+  "armCiphertextDecryptedLabel": "Elena Park",
+  "armWrongKeyRejected": true,
+  "balancesWei18": {
+    "totalDeposited": "25000000000000000000000",
+    "recipientClaimed": "8500000000000000000000",
+    "poolRemaining": "16500000000000000000000"
+  },
+  "gasUsed": {
+    "deployPool": "1334379",
+    "depositBatch": "383495",
+    "anchorAuditReceipt": "48380",
+    "claimShieldedNote": "160378"
+  },
+  "attacksReverted": {
+    "overClaimAmountReverted": true,
+    "arbitraryNullifierReverted": true,
+    "frontRunRecipientReverted": true,
+    "doubleSpendReplayReverted": true,
+    "spentLeafDifferentNfReverted": true,
+    "unauthorizedDepositReverted": true,
+    "unauthorizedAnchorReverted": true,
+    "revokedAssocRootReverted": true
+  },
+  "exceedsUint64Max": true
+}

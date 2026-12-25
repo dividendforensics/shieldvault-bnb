@@ -1,5 +1,5 @@
 {
-  "probedAtIso": "2026-12-25T08:28:03.713Z",
+  "probedAtIso": "2026-12-25T09:47:50.721Z",
   "backendUrl": "https://pay.v2.prod.heliax.app",
   "indexerUrl": "https://galileo.v2.prod.heliax.app",
   "backendHealth": {
@@ -51,24 +51,33 @@
         {
           "network": "bsc",
           "address": "0x55d398326f99059fF775485246999027B3197955",
-          "usdPrice": 0.99934,
-          "lastUpdatedAt": "2026-12-25T08:26:18.311Z"
+          "usdPrice": 0.99936,
+          "lastUpdatedAt": "2026-12-25T09:47:46.050Z"
         }
       ]
     }
   },
-  "ephemeralPayAddressPrefix": "3XNZtJsem9ZR...(184 chars)",
+  "ephemeralPayAddressPrefix": "3suQmZ7DhsmD...(184 chars)",
   "estimateFee": {
-    "status": 422,
-    "feeFieldUsed": "fee_token",
+    "status": 200,
+    "feeFieldUsed": "feeToken",
     "body": {
-      "message": "error processing request"
+      "percentageFee": "0",
+      "baseFee": "0",
+      "token": {
+        "name": "Tether USD",
+        "symbol": "USDT",
+        "decimals": 18
+      }
     }
   },
   "estimateDuration": {
-    "status": 422,
+    "status": 200,
     "body": {
-      "message": "error processing request"
+      "totalResources": 2,
+      "estimatedQueueWaitSeconds": 0,
+      "estimatedProcessingSeconds": 15.793736357021587,
+      "estimatedTotalSeconds": 15.793736357021587
     }
   },
   "galileo": {
@@ -103,29 +112,29 @@
       "git_commit": "1ab555923d40eefce27746742ecd6bbdca1ac5b8",
       "indexing_progress": [
         {
-          "chain_id": 143,
-          "block_height": 133825376,
-          "latest_processed_block": 133825376
-        },
-        {
           "chain_id": 8453,
-          "block_height": 74984527,
-          "latest_processed_block": 74984527
+          "block_height": 75008462,
+          "latest_processed_block": 75008462
         },
         {
           "chain_id": 42161,
-          "block_height": 536531540,
-          "latest_processed_block": 536531540
+          "block_height": 536548676,
+          "latest_processed_block": 536548676
+        },
+        {
+          "chain_id": 143,
+          "block_height": 133841163,
+          "latest_processed_block": 133841163
         },
         {
           "chain_id": 1,
-          "block_height": 26706186,
-          "latest_processed_block": 26706186
+          "block_height": 26706581,
+          "latest_processed_block": 26706581
         },
         {
           "chain_id": 56,
-          "block_height": 141376504,
-          "latest_processed_block": 141376504
+          "block_height": 141387134,
+          "latest_processed_block": 141387134
         }
       ],
       "api_version": "v2"

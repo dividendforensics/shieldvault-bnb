@@ -1,6 +1,6 @@
 {
   "name": "shieldvault-bnb",
-  "version": "4.2.0",
+  "version": "4.3.0",
   "private": true,
   "description": "ShieldVault BNB — Confidential Multi-Recipient Payroll, AnomaPay Pay-Addresses & Selective-Disclosure Audit Workbench for BNB Chain",
   "type": "module",
@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "compile:contract": "node scripts/compile_contract.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:integrated-e2e": "tsx scripts/integrated_e2e.mts"
   },
   "dependencies": {
     "@anomaorg/anoma-app-sdk": "^2.0.1",

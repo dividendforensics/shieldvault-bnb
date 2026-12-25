@@ -197,7 +197,7 @@ export async function deployPoolContractToBscTestnet(tokenAddress: Address): Pro
       method: "eth_sendTransaction",
       params: [{ from, data }],
     })) as string;
-    return { ok: true, txHash, message: `ShieldVaultPool v4.2 deployed! Tx: ${txHash}` };
+    return { ok: true, txHash, message: `ShieldVaultPool v4.3 deployed! Tx: ${txHash}` };
   } catch (err) {
     return {
       ok: false,

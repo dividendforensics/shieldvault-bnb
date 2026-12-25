@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ShieldVault BNB v4.2 - AnomaPay Rust-WASM, 64-Bit Range Proofs and BEP-20 Pool</title>
+    <title>ShieldVault BNB v4.3 - AnomaPay Rust-WASM, 64-Bit Range Proofs and BEP-20 Pool</title>
     <meta
       name="description"
-      content="ShieldVault BNB v4.2: Official AnomaPay Rust-WASM SDK 2.0.1, live AnomaPay v2 BSC Mainnet config probe, 64-bit Chaum-Pedersen OR range proofs, 7-check ARM-signed auditor, Z3 BitVec(264) verification, and leaf-bound Foundry-verified BEP-20 custody pool on BNB Chain."
+      content="ShieldVault BNB v4.3: Official AnomaPay Rust-WASM SDK 2.0.1, live AnomaPay v2 BSC Mainnet config and HTTP 200 quote probe, 64-bit Chaum-Pedersen OR range proofs, 7-check ARM-signed auditor, Z3 BitVec(264) verification, and integrated 18-decimal Foundry-verified BEP-20 custody pool on BNB Chain."
     />
     <link rel="icon" type="image/png" href="./vault-logo.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -20,7 +20,7 @@
     <div id="root"></div>
     <noscript>
       <main style="max-width:780px;margin:40px auto;padding:24px;font-family:system-ui,sans-serif;color:#e6edf3;background:#0d1117;border:1px solid #30363d;border-radius:12px;">
-        <h1>ShieldVault BNB v4.2</h1>
+        <h1>ShieldVault BNB v4.3</h1>
         <p>
           Confidential multi-recipient payroll, real AnomaPay Rust-WASM SDK 2.0.1 lifecycle,
           64-bit Chaum-Pedersen 1-of-2 Sigma OR range proofs, 7-check ARM-signed selective-disclosure
@@ -30,7 +30,7 @@
         <ul>
           <li>Official @anomaorg/anoma-app-sdk@2.0.1 + @anomaorg/arm-bindings@2.0.0 (536 KB Rust-WASM)</li>
           <li>135-byte raw (~184 Base58 chars) CRC32 Anoma Pay Address codec and tamper detector</li>
-          <li>Solidity 0.8.24 BEP-20 pool verified by AuditTest (3/3 regression), Foundry (11/11 tests, 10,000 fuzz runs), and local Anvil Chain-97 E2E</li>
+          <li>Solidity 0.8.24 BEP-20 pool (uint128 cap for 18-dec BSC USDT) verified by AuditTest (3/3 regression), Foundry (12/12 tests, 10,000 fuzz runs), local Anvil Chain-97 E2E, and unified browser-to-contract 18-decimal E2E</li>
           <li>Repository: https://github.com/dividendforensics/shieldvault-bnb</li>
         </ul>
       </main>

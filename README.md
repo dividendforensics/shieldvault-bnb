@@ -1,47 +1,54 @@
-# ShieldVault BNB v4.2
+# ShieldVault BNB v4.3
 
-**Official `@anomaorg/anoma-app-sdk@2.0.1` Full Rust-WASM Lifecycle, Live AnomaPay v2 Production Endpoint Probe (BSC Mainnet Chain 56), 64-Bit Chaum-Pedersen Range Proofs, 7-Check ARM-Signed Auditor & Leaf-Bound BEP-20 Custody Pool on BNB Chain**
+**Official `@anomaorg/anoma-app-sdk@2.0.1` Full Rust-WASM Lifecycle, Live AnomaPay v2 Production Quotes (`HTTP 200 OK`), 64-Bit Chaum-Pedersen Range Proofs, 7-Check ARM-Signed Auditor & Integrated 18-Decimal BEP-20 Custody Pool on BNB Chain**
 
 Built for the **BNB Chain Privacy Hackathon (HackQuest · Deadline 2027-01-16 08:59 KST)** — **AnomaPay Track ("Onchain Privacy Made Easy", $10,000)**.
 
 - **Live Demo:** https://dividendforensics.github.io/shieldvault-bnb/
 - **Repository:** https://github.com/dividendforensics/shieldvault-bnb
-- **Release:** https://github.com/dividendforensics/shieldvault-bnb/releases/tag/v4.2.0
+- **Release:** https://github.com/dividendforensics/shieldvault-bnb/releases/tag/v4.3.0
 - **Submission Pack:** [`docs/MUSE-SUBMISSION-PACK.md`](docs/MUSE-SUBMISSION-PACK.md)
 
-## Security Fixes in v4.2.0 (Closing v4.1.0 External Audit P0 & P1 Findings)
+## What Changed in v4.3.0
 
-1. **Leaf-Bound Payout Amount & Nullifier Hash (`contracts/ShieldVaultPool.sol`):**
-   - `boundLeaf = sha256(abi.encodePacked(noteCommitment, claimAuthority, amount, sha256(abi.encodePacked(nullifier))))`
-   - Prevents an authorized caller from self-signing a larger `amount` than committed (`testAttack_1_OverClaimReverts` -> reverts `InvalidMerkleProof`).
-   - Prevents spending the same leaf with arbitrary substitute nullifiers (`testAttack_2_ArbitraryNullifierDoubleSpendReverts` -> reverts `InvalidMerkleProof` before claim, `LeafAlreadyClaimed` after claim).
-2. **Per-Leaf Replay Tracking & Strict Merkle Index Bounds:**
-   - Added `mapping(bytes32 => mapping(uint256 => bool)) public spentLeaf;` checked and set alongside `nullifiers[nullifier]`.
-   - `verifyMerkleProof` rejects `proof.length >= 256 || (leafIndex >> proof.length) != 0`.
-3. **Per-Batch Association-Set Root (`rootAssociationSet[batchRoot]`):**
-   - Replaced global `associationSetRoot` overwrite with per-batch mapping `rootAssociationSet[computedRoot] = newAssociationRoot` and `updateBatchAssociationSetRoot(batchRoot, newAssociationSetRoot, cleanSetId)`.
-   - Depositing Batch B no longer bricks Batch A claims (`testAttack_3_MultiBatchDoesNotBrickPriorBatch`), while revoking a batch's ASP root blocks stale roots for that batch.
-4. **Live AnomaPay v2 Production Integration (`src/core/anomaLiveClient.ts`, `scripts/anomapay_live_probe.mts`):**
-   - Connects to the live services discovered from `https://anomapay.app/enter`: `https://pay.v2.prod.heliax.app` (`200 OK`, v2.8.1, `transactions_enabled: true`) and `https://galileo.v2.prod.heliax.app` (`200 OK`, live BSC Chain 56 indexing).
-   - Verified `POST /add_key`, `GET /sync-status`, `GET /tags`, `POST /nullifying-transactions`, `GET /configuration/all`, and `GET /tokens/prices` return `200 OK`.
-   - **Blocker for 1 real AnomaPay broadcast:** `pay.v2.prod.heliax.app` exposes **0 testnets** (`testnet: false` on all 5 chains: ethereum, base, arbitrum, bsc, monad), and BSC Testnet (Chain 97) has `0` bytecode at `ProtocolAdapter`/`ERC20Forwarder`/`GenericCallForwarder`. Executing 1 real `POST /transactions/bsc` transfer requires a funded **BSC Mainnet (Chain 56)** wallet with real BNB gas, USDT/USDC, and a user Permit2 EIP-712 signature.
+1. **Unified Browser-Engine -> 18-Decimal Contract -> Claim Integrated E2E (`scripts/integrated_e2e.mts`):**
+   - Feeds a real `createShieldedBatch(...)` output (5 notes, ARM `Resource`/`Ciphertext`/`ActionTree`, 64-bit Chaum-Pedersen OR range proofs, Schnorr balance NIZK) through lossless 6->18 decimal scaling and `computeOnchainBoundLeaf` into `ShieldVaultPool.sol` deployed on local Anvil Chain-97 with 18-decimal `MockBEP20USDT18`.
+   - Deposits `25,000 * 10^18` wei (`> type(uint64).max`), anchors a verified `7/7` ARM-signed selective-disclosure receipt hash, executes Elena's real `8,500 * 10^18` wei EIP-712 claim, decrypts her real ARM `Ciphertext` (`"Elena Park"`), confirms wrong-key decryption fails, and confirms 8 hostile on-chain attacks revert.
+   - Executed in Ubuntu Linux CI alongside `anvil_e2e.mjs`.
+2. **18-Decimal BSC Mainnet USDT Support (`contracts/ShieldVaultPool.sol`, `src/core/shieldEngine.ts`):**
+   - Raised `depositBatch` cap from `type(uint64).max` (~18.44 USDT at 18 decimals) to `type(uint128).max` (supports up to `~3.4e20` 18-decimal USDT).
+   - Added lossless `scaleMicroToTokenUnits` / `scaleTokenUnitsToMicro` (rejecting sub-micro fractional dust and negative inputs) and `computeOnchainBoundLeaf` / `buildOnchainDepositBundle` matching `sha256(abi.encodePacked(...))` byte-for-byte.
+   - Added Foundry test `testEighteenDecimalBscUsdtBatchDepositAndClaim()` and upgraded fuzzing to `uint128` (`10,000` runs).
+3. **AnomaPay v2 Live Dry Quotes Fixed (`HTTP 422` -> `HTTP 200 OK`):**
+   - Fixed wire format in `scripts/anomapay_live_probe.mts` and `src/core/anomaLiveClient.ts`: `permit2Data.nonce` (Base64 32 bytes), `permit2Data.signature` (Base64 65 bytes), and `feeToken` as the BSC USDT contract address (`0x55d398326f99059ff775485246999027b3197955`).
+   - Live `POST https://pay.v2.prod.heliax.app/transactions/bsc/estimate-fee` returns **`HTTP 200 OK`** (`baseFee: "0"`, `percentageFee: "0"`, `decimals: 18`) and `POST /transactions/bsc/estimate-duration` returns **`HTTP 200 OK`** (`totalResources: 2`, `estimatedTotalSeconds: ~15.8s`).
+4. **Explicit Commit-and-Claim Vault & Trust Boundary Disclosure:**
+   - Clearly documents `leafIndex` linkability at claim time and the operator deposit-sum trust boundary in Solidity NatSpec, UI Tab 4, README, and submission pack.
 
-## Verification Components
+## Security Fixes Retained from v4.2.0
 
-- **Smart Contract (`contracts/ShieldVaultPool.sol`):** `solc 0.8.24` (`0 errors, 0 warnings`), `onlyOperator` `depositBatch`, `DuplicateMerkleRoot`, per-batch `rootBalance[rootUsed]`, per-batch `rootAssociationSet[rootUsed]`, leaf-bound `(noteCommitment, claimAuthority, amount, sha256(nullifier))`, `spentLeaf[rootUsed][leafIndex]`, low-`s` EIP-712 signature, `ReentrancyGuard`, `anchorAuditReceipt` non-zero check.
-- **Foundry Tests:** `forge test --match-contract AuditTest -vv` (`3/3` regression tests verifying attacks revert and multi-batch claims succeed) and `forge test --fuzz-runs 10000 -vv` (`14/14` tests including 10,000 fuzz runs).
-- **Local Anvil Chain-97 E2E (`scripts/anvil_e2e.mjs`):** `ANVIL_E2E=PASS` with real BEP-20 custody movement, Batch B non-bricking check, and 9 hostile attack checks reverted on-chain.
-- **Client Cryptography (`src/core/anomaAdapter.ts`, `zkPedersen.ts`, `shieldEngine.ts`):** `@anomaorg/anoma-app-sdk@2.0.1` + `@anomaorg/arm-bindings@2.0.0` Rust-WASM full lifecycle (`Resource`, `Ciphertext.encrypt`/`decrypt`, `ActionTree`, `AuthorityVerifyingKey.verify`), CSPRNG defaults, 64-bit Chaum-Pedersen 1-of-2 Sigma OR range proofs, Fiat-Shamir Schnorr balance NIZK, 7-check ARM-signed auditor, unified 64-byte raw binary SHA-256 Merkle hashing matching Solidity `abi.encodePacked`.
-- **Z3 & Cross-Language Oracle:** `verification/verify_shield_z3.py` (`4 UNSAT Safety Proofs + 2 SAT Concrete Witnesses`) and `verification/differential_oracle.py` (`CROSS_LANGUAGE_MATCH (TS === PYTHON SECP256K1 v4.2)`, `320` Sigma OR bits, raw binary SHA-256 Merkle matching Solidity).
-- **Vitest:** `18/18 PASS` across 4 suites (`anomaSdk`, `zkPedersen`, `shieldEngine`, `adversarial`).
-- **Ubuntu Linux CI (`.github/workflows/ci.yml`):** Runs `solc`, `typecheck`, `vitest`, `AuditTest`, Foundry fuzzing, Anvil E2E, Z3, TS/Python oracle, and `vite build`.
+- `boundLeaf = sha256(abi.encodePacked(noteCommitment, claimAuthority, amount, sha256(abi.encodePacked(nullifier))))` blocks over-claim amount theft and arbitrary nullifier substitution.
+- Per-leaf `spentLeaf[rootUsed][leafIndex]` and strict `verifyMerkleProof` index-bound check (`proof.length < 256 && (leafIndex >> proof.length) == 0`).
+- Per-batch `rootAssociationSet[batchRoot]` prevents depositing Batch B from bricking Batch A claims, while revoking a batch's ASP root blocks stale roots for that batch.
+- `anchorAuditReceipt` rejects `bytes32(0)`.
+
+## Verification Summary (Executed Locally)
+
+- **Solidity (`solc 0.8.24`):** `0 errors, 0 warnings` (`poolBytes=6242`, `poolDeployed=5808`, `tokenBytes=1403`, `token18Bytes=1419`).
+- **Foundry:** `forge test --match-contract AuditTest -vv` (`3/3 PASS`) and `forge test --fuzz-runs 10000 -vv` (`15/15 PASS`, `uint128` fuzzing).
+- **Integrated 18-Dec E2E (`scripts/integrated_e2e.mts`):** `INTEGRATED_E2E=PASS` (real `createShieldedBatch` -> `25,000 * 10^18` deposit -> `8,500 * 10^18` claim -> `7/7` receipt anchor -> ARM decrypt `"Elena Park"` -> `8/8` attacks reverted).
+- **Local Anvil Chain-97 E2E (`scripts/anvil_e2e.mjs`):** `ANVIL_E2E=PASS` (`9` attack checks reverted + multi-batch non-bricking).
+- **AnomaPay v2 Live Probe (`scripts/anomapay_live_probe.mts`):** `health=200`, `configuration/all=200`, `tokens/prices=200`, `estimate-fee=200`, `estimate-duration=200`, Galileo `health/add_key/sync-status/tags/nullifying-transactions=200`.
+- **Vitest:** `20/20 PASS` across 4 suites (`anomaSdk`, `zkPedersen`, `shieldEngine`, `adversarial`).
+- **Z3 & Cross-Language Oracle:** `verification/verify_shield_z3.py` (`4 UNSAT Safety Proofs + 2 SAT Concrete Witnesses`) and `verification/differential_oracle.py` (`CROSS_LANGUAGE_MATCH (TS === PYTHON SECP256K1 v4.3)`, `320` Sigma OR bits).
+- **Ubuntu Linux CI (`.github/workflows/ci.yml`):** Runs `solc`, `typecheck`, `vitest`, `AuditTest`, Foundry fuzzing, `anvil_e2e.mjs`, `integrated_e2e.mts`, Z3, TS/Python oracle, and `vite build`.
 
 ## Honest Privacy & Network Scope Disclosure
 
-- **On-Chain Privacy Scope:** Deposits hide individual recipients and amounts inside opaque 32-byte `boundLeaf` digests (`sha256(noteCommitment, claimAuthority, amount, sha256(nullifier))`). Withdrawals (`claimShieldedNote`) **reveal `recipient` and `amount` publicly on-chain** via BEP-20 `Transfer` and `ShieldedNoteClaimed` events. Full on-chain amount confidentiality requires AnomaPay's native BSC Mainnet Protocol Adapter (`0x96F77C57a9fD3C3bD9fa249dEd3D81335BFD053b`).
-- **On-Chain vs. Off-Chain Verification:** 64-bit Chaum-Pedersen range proofs, Schnorr balance conservation proofs, and ARM Rust-WASM checks run off-chain in TypeScript/WASM and are cross-verified in Python. There is **no** on-chain Groth16/RISC0 ZK withdrawal verifier yet.
+- **Commit-and-Claim Vault (`leafIndex` Linkability):** Deposits hide individual recipients and amounts inside opaque 32-byte `boundLeaf` digests (`sha256(noteCommitment, claimAuthority, amount, sha256(nullifier))`). Withdrawals (`claimShieldedNote`) **reveal `leafIndex`, `recipient`, and `amount` publicly on-chain** via BEP-20 `Transfer` and `ShieldedNoteClaimed` events, linking each claimed leaf to its deposit batch. This is a commitment-based shielded payroll vault, not an unlinkable mixer. Full on-chain amount confidentiality requires AnomaPay's native BSC Mainnet Protocol Adapter (`0x96F77C57a9fD3C3bD9fa249dEd3D81335BFD053b`).
+- **Operator Deposit-Sum & Off-Chain ZK Boundary:** `depositBatch` verifies exact BEP-20 transfer delta and isolates claims per batch via `rootBalance[rootUsed]`, while `sum(leaf amounts) == totalAmount`, 64-bit Chaum-Pedersen range proofs, Schnorr balance conservation proofs, and ARM Rust-WASM checks run off-chain. There is **no** on-chain Groth16/RISC0 ZK withdrawal verifier yet.
 - **Local Anvil vs. Public BSC Testnet:** Automated EVM E2E tests execute on a local ephemeral Anvil devchain configured with Chain ID 97 — **not** live public BSC Testnet.
-- **AnomaPay v2 Dry Quote Status:** Live `GET` endpoints and Galileo Indexer `POST /add_key` / `POST /nullifying-transactions` return `200 OK`; dry `POST /transactions/bsc/estimate-fee` and `/estimate-duration` with a dummy Permit2 signature return `422 {"message":"error processing request"}`.
+- **AnomaPay v2 Mainnet Transfer Blocker:** `pay.v2.prod.heliax.app` exposes **0 testnets** (`testnet: false` on all 5 chains: ethereum, base, arbitrum, bsc, monad). BSC Testnet (Chain 97) has `0` bytecode at `ProtocolAdapter`/`ERC20Forwarder`/`GenericCallForwarder`. Executing 1 real `POST /transactions/bsc` transfer requires a funded **BSC Mainnet (Chain 56)** wallet with real BNB gas, USDT/USDC, and a user Permit2 EIP-712 signature.
 - **Pay Address Wire Format:** Decoded raw Anoma Pay Addresses are **135 bytes**; Base58 strings are typically **182–185 characters**.
 
 ## Commands
@@ -54,6 +61,7 @@ npm test
 forge test --match-contract AuditTest -vv
 forge test --fuzz-runs 10000 -vv
 node scripts/anvil_e2e.mjs
+npx tsx scripts/integrated_e2e.mts
 npx tsx scripts/anomapay_live_probe.mts
 python verification/verify_shield_z3.py
 npx tsx scripts/export_oracle_fixture.mts

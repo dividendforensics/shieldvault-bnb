@@ -1,13 +1,13 @@
 {
-  "oracle_status": "CROSS_LANGUAGE_MATCH (TS === PYTHON SECP256K1 v4.2)",
-  "batch_id": "BATCH-1DC9389E",
+  "oracle_status": "CROSS_LANGUAGE_MATCH (TS === PYTHON SECP256K1 v4.3)",
+  "batch_id": "BATCH-CD8C9CFF",
   "notes_verified": 5,
   "range64_proofs_verified": 5,
   "total_sigma_or_bits_verified": 320,
   "generator_h_hex": "026b7a1f3691b3427a535b2d9421e1cd75dbaadf02b2a8f9a9162b74c109978fc9",
-  "merkle_root": "8fd3a2814816b64cc63490cd6646483492812903c0fa2b56a0edfebe9014a100",
+  "merkle_root": "7169cf33d17d8f8d89990dd981531f4932d6ae55f8f351c907cf57b52c4180f7",
   "excess_point_hex": "022a2904811be6fe03b74ddb1345670f9053586862a4b3a3b063ee8cd1bfe816a1",
-  "schnorr_lhs_eq_rhs": "02934149a8c6f54da935cc7e85d28b4a376228cb3822afb5c4623d31368e5b314a",
+  "schnorr_lhs_eq_rhs": "03df669e4e573b438979be71612c738a5d7ab5050a48c159c247a8bc36f956156f",
   "checks": {
     "nums_generator_h_match": true,
     "all_pedersen_commitments_match": true,

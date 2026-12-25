@@ -56,7 +56,8 @@ import {
 } from "./zkPedersen";
 
 export const MICRO_PER_USDT = 1_000_000n;
-export const SHIELD_ENGINE_VERSION = "4.2.0";
+export const BSC_USDT_DECIMALS = 18;
+export const SHIELD_ENGINE_VERSION = "4.3.0";
 
 export interface RecipientDraft {
   id: string;
@@ -126,7 +127,7 @@ export interface AssociationProof {
 }
 
 export interface ShieldedBatch {
-  engineVersion: "4.2.0";
+  engineVersion: "4.3.0";
   batchId: string;
   batchSaltHex: string;
   title: string;
@@ -375,6 +376,205 @@ export function computeLeafV4(
 
 export function computeNullifier(commitment: string, spendingSecret: string): string {
   return sha256(`SHIELD_NULLIFIER_V4|${commitment}|${spendingSecret}`);
+}
+
+const UINT256_MAX = (1n << 256n) - 1n;
+
+/**
+ * Losslessly scales internal 6-decimal micro-USDT units up to BEP-20 token units
+ * (e.g., 18-decimal BSC Mainnet USDT: 0x55d398326f99059ff775485246999027b3197955).
+ */
+export function scaleMicroToTokenUnits(amountMicro: bigint, tokenDecimals: number): bigint {
+  if (amountMicro < 0n) {
+    throw new Error(`amountMicro must be non-negative (got ${amountMicro}).`);
+  }
+  if (!Number.isInteger(tokenDecimals) || tokenDecimals < 6 || tokenDecimals > 18) {
+    throw new Error(`Unsupported tokenDecimals: ${tokenDecimals} (expected integer in [6, 18]).`);
+  }
+  return amountMicro * 10n ** BigInt(tokenDecimals - 6);
+}
+
+/**
+ * Losslessly converts raw BEP-20 token units back to internal 6-decimal micro-USDT units.
+ * Rejects fractional sub-micro dust (< 10^(decimals-6)) and uint64 overflow.
+ */
+export function scaleTokenUnitsToMicro(rawUnits: bigint, tokenDecimals: number): bigint {
+  if (rawUnits < 0n) {
+    throw new Error(`rawUnits must be non-negative (got ${rawUnits}).`);
+  }
+  if (!Number.isInteger(tokenDecimals) || tokenDecimals < 6 || tokenDecimals > 18) {
+    throw new Error(`Unsupported tokenDecimals: ${tokenDecimals} (expected integer in [6, 18]).`);
+  }
+  const factor = 10n ** BigInt(tokenDecimals - 6);
+  if (rawUnits % factor !== 0n) {
+    throw new Error(
+      `Sub-micro fractional dust rejected: ${rawUnits} is not divisible by ${factor} (decimals=${tokenDecimals}).`
+    );
+  }
+  const micro = rawUnits / factor;
+  if (micro > MAX_UINT64) {
+    throw new Error(`Scaled amount ${micro} exceeds uint64 micro-USDT range-proof bound.`);
+  }
+  return micro;
+}
+
+function strip0x(hex: string): string {
+  return hex.startsWith("0x") || hex.startsWith("0X") ? hex.slice(2) : hex;
+}
+
+function uint256ToBeBytes32(value: bigint): Uint8Array {
+  if (value < 0n || value > UINT256_MAX) {
+    throw new Error(`uint256 out of range: ${value}`);
+  }
+  const hex = value.toString(16).padStart(64, "0");
+  return hexToBytes(hex);
+}
+
+/**
+ * Computes the exact byte-for-byte on-chain leaf digest used by ShieldVaultPool.sol:
+ *   boundLeaf = sha256(abi.encodePacked(noteCommitment, claimAuthority, amount, sha256(abi.encodePacked(nullifier))))
+ * Packing layout: 32B noteCommitment + 20B claimAuthority + 32B big-endian uint256 amount + 32B nullifierHash = 116B.
+ */
+export function computeOnchainBoundLeaf(
+  noteCommitmentHex: string,
+  claimAuthorityAddress: string,
+  onchainAmount: bigint,
+  nullifierHex: string
+): string {
+  const noteBytes = hexToBytes(strip0x(noteCommitmentHex));
+  if (noteBytes.length !== 32) {
+    throw new Error(`noteCommitment must be 32 bytes (got ${noteBytes.length}).`);
+  }
+  const addrClean = strip0x(claimAuthorityAddress);
+  if (!/^[0-9a-fA-F]{40}$/.test(addrClean)) {
+    throw new Error(`claimAuthorityAddress must be a 20-byte hex address: ${claimAuthorityAddress}`);
+  }
+  const addrBytes = hexToBytes(addrClean);
+  const amtBytes = uint256ToBeBytes32(onchainAmount);
+  const nfBytes = hexToBytes(strip0x(nullifierHex));
+  if (nfBytes.length !== 32) {
+    throw new Error(`nullifier must be 32 bytes (got ${nfBytes.length}).`);
+  }
+  const nfHashBytes = hexToBytes(sha256Bytes(nfBytes));
+
+  const packed = new Uint8Array(116);
+  packed.set(noteBytes, 0);
+  packed.set(addrBytes, 32);
+  packed.set(amtBytes, 52);
+  packed.set(nfHashBytes, 84);
+  return sha256Bytes(packed);
+}
+
+export interface OnchainNoteBundleItem {
+  leafIndex: number;
+  noteId: string;
+  label: string;
+  noteCommitment: `0x${string}`;
+  nullifier: `0x${string}`;
+  claimAuthority: `0x${string}`;
+  onchainAmount: bigint;
+  boundLeaf: `0x${string}`;
+  merkleProof: `0x${string}`[];
+  assocProof: `0x${string}`[];
+  assocIndex: number;
+}
+
+export interface OnchainDepositBundle {
+  tokenDecimals: number;
+  totalOnchainAmount: bigint;
+  leaves: `0x${string}`[];
+  merkleRoot: `0x${string}`;
+  associationSetRoot: `0x${string}`;
+  balanceProofHash: `0x${string}`;
+  rangeProofsHash: `0x${string}`;
+  armActionTreeRoot: `0x${string}`;
+  onchainMerkleTree: MerkleTree;
+  onchainAssociationTree: MerkleTree;
+  claimItems: OnchainNoteBundleItem[];
+}
+
+/**
+ * Bridges a real ShieldedBatch (ARM Resources, 64-bit Range Proofs, Schnorr Balance NIZK)
+ * directly to ShieldVaultPool.sol depositBatch() and claimShieldedNote() inputs.
+ */
+export function buildOnchainDepositBundle(
+  batch: ShieldedBatch,
+  claimAuthorities: string[],
+  tokenDecimals: number = BSC_USDT_DECIMALS
+): OnchainDepositBundle {
+  if (claimAuthorities.length !== batch.notes.length) {
+    throw new Error(
+      `claimAuthorities length (${claimAuthorities.length}) must match batch.notes length (${batch.notes.length}).`
+    );
+  }
+  if (batch.notes.length === 0) {
+    throw new Error("Batch has no notes to bind.");
+  }
+
+  const totalOnchainAmount = scaleMicroToTokenUnits(batch.totalBudgetMicro, tokenDecimals);
+  const rawBoundLeaves: string[] = [];
+  const rawCleanLeaves: string[] = [];
+  const cleanIdxByNoteIdx = new Map<number, number>();
+  const onchainAmounts: bigint[] = [];
+
+  batch.notes.forEach((note, i) => {
+    const onchainAmount = scaleMicroToTokenUnits(note.amountMicro, tokenDecimals);
+    const bound = computeOnchainBoundLeaf(
+      note.commitment,
+      claimAuthorities[i],
+      onchainAmount,
+      note.nullifier
+    );
+    onchainAmounts.push(onchainAmount);
+    rawBoundLeaves.push(bound);
+    if (!batch.sanctionedDepositIndices.includes(note.depositIndex)) {
+      cleanIdxByNoteIdx.set(i, rawCleanLeaves.length);
+      rawCleanLeaves.push(bound);
+    }
+  });
+
+  const onchainMerkleTree = buildMerkleTree(rawBoundLeaves);
+  const onchainAssociationTree = buildMerkleTree(rawCleanLeaves);
+
+  const claimItems: OnchainNoteBundleItem[] = batch.notes.map((note, i) => {
+    const merkleProof = getMerkleProof(onchainMerkleTree, i).map(
+      (step) => `0x${step.sibling}` as `0x${string}`
+    );
+    const assocIndex = cleanIdxByNoteIdx.get(i) ?? -1;
+    const assocProof =
+      assocIndex >= 0
+        ? getMerkleProof(onchainAssociationTree, assocIndex).map(
+            (step) => `0x${step.sibling}` as `0x${string}`
+          )
+        : [];
+    return {
+      leafIndex: i,
+      noteId: note.noteId,
+      label: note.label,
+      noteCommitment: `0x${strip0x(note.commitment)}` as `0x${string}`,
+      nullifier: `0x${strip0x(note.nullifier)}` as `0x${string}`,
+      claimAuthority: claimAuthorities[i] as `0x${string}`,
+      onchainAmount: onchainAmounts[i],
+      boundLeaf: `0x${rawBoundLeaves[i]}` as `0x${string}`,
+      merkleProof,
+      assocProof,
+      assocIndex,
+    };
+  });
+
+  return {
+    tokenDecimals,
+    totalOnchainAmount,
+    leaves: rawBoundLeaves.map((l) => `0x${l}` as `0x${string}`),
+    merkleRoot: `0x${onchainMerkleTree.root}` as `0x${string}`,
+    associationSetRoot: `0x${onchainAssociationTree.root}` as `0x${string}`,
+    balanceProofHash: `0x${strip0x(batch.balanceProof.proofHash)}` as `0x${string}`,
+    rangeProofsHash: `0x${strip0x(batch.rangeProofsHash)}` as `0x${string}`,
+    armActionTreeRoot: `0x${strip0x(batch.armActionAuth.actionTreeRootHex)}` as `0x${string}`,
+    onchainMerkleTree,
+    onchainAssociationTree,
+    claimItems,
+  };
 }
 
 function randomHex32(): string {
@@ -641,7 +841,7 @@ export function createShieldedBatch(params: {
   );
 
   return {
-    engineVersion: "4.2.0",
+    engineVersion: "4.3.0",
     batchId,
     batchSaltHex,
     title,

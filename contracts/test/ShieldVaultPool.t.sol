@@ -292,7 +292,54 @@ contract ShieldVaultPoolTest {
         require(rPool.poolBalance() == 5_000_000, "Reentrancy corrupted pool balance");
     }
 
-    function testFuzzDepositAndClaimConservation(uint64 depositAmt, uint64 claimAmt) public {
+    function testEighteenDecimalBscUsdtBatchDepositAndClaim() public {
+        MockBEP20USDT18 usdt18 = new MockBEP20USDT18();
+        require(usdt18.decimals() == 18, "Expected 18 decimals");
+        ShieldVaultPool pool18 = new ShieldVaultPool(address(usdt18));
+
+        uint256 depositTotal = 25_000 * 10**18; // > type(uint64).max (~18.44e18)
+        require(depositTotal > type(uint64).max, "Test must exceed uint64 max");
+        uint256 claim0 = 8_500 * 10**18;
+        uint256 claim1 = 16_500 * 10**18;
+
+        usdt18.mint(address(this), depositTotal);
+        usdt18.approve(address(pool18), type(uint256).max);
+
+        bytes32 leaf0 = _boundLeaf(note0, auth0, claim0, nf0);
+        bytes32 leaf1 = _boundLeaf(note1, auth1, claim1, nf1);
+        bytes32[] memory leaves = new bytes32[](2);
+        leaves[0] = leaf0;
+        leaves[1] = leaf1;
+        bytes32 assocRoot = pool18.computeMerkleRoot(leaves);
+        bytes32 root = pool18.depositBatch(leaves, assocRoot, balProof, rangeProof, armRoot, depositTotal);
+        require(root == assocRoot, "Root mismatch");
+
+        bytes32[] memory proof = new bytes32[](1);
+        proof[0] = leaf1;
+
+        // Over-claim by 1 wei must fail Merkle boundLeaf check
+        bytes32 overStruct = keccak256(
+            abi.encode(pool18.CLAIM_NOTE_TYPEHASH(), note0, nf0, recipient, claim0 + 1, root, root)
+        );
+        bytes32 overDigest = keccak256(abi.encodePacked("\x19\x01", pool18.domainSeparator(), overStruct));
+        (uint8 ov, bytes32 or_, bytes32 os) = vm.sign(CLAIM_SK_0, overDigest);
+        vm.expectRevert(ShieldVaultPool.InvalidMerkleProof.selector);
+        pool18.claimShieldedNote(note0, nf0, auth0, recipient, claim0 + 1, root, proof, 0, root, proof, 0, ov, or_, os);
+
+        // Exact 18-decimal claim succeeds
+        bytes32 structHash = keccak256(
+            abi.encode(pool18.CLAIM_NOTE_TYPEHASH(), note0, nf0, recipient, claim0, root, root)
+        );
+        bytes32 digest = keccak256(abi.encodePacked("\x19\x01", pool18.domainSeparator(), structHash));
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(CLAIM_SK_0, digest);
+        pool18.claimShieldedNote(note0, nf0, auth0, recipient, claim0, root, proof, 0, root, proof, 0, v, r, s);
+
+        require(usdt18.balanceOf(recipient) == claim0, "18-dec recipient balance mismatch");
+        require(usdt18.balanceOf(address(pool18)) == claim1, "18-dec pool balance mismatch");
+        require(pool18.poolBalance() == claim1, "18-dec tracked balance mismatch");
+    }
+
+    function testFuzzDepositAndClaimConservation(uint128 depositAmt, uint128 claimAmt) public {
         if (depositAmt == 0) return;
         uint256 boundedClaim = uint256(claimAmt) % uint256(depositAmt);
         if (boundedClaim == 0) return;

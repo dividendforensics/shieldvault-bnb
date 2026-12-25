@@ -49,6 +49,8 @@ import solidityContractSource from "../contracts/ShieldVaultPool.sol?raw";
 import z3ProofReport from "../verification/z3-proof-report.json";
 import oracleReport from "../verification/differential-oracle-report.json";
 import anvilReport from "../verification/anvil-e2e-report.json";
+import integratedReport from "../verification/integrated-e2e-report.json";
+import anomaProbeReport from "../verification/anomapay-live-probe-report.json";
 import poolArtifact from "./generated/ShieldVaultPoolArtifact.json";
 
 type TabId = "shield" | "redteam" | "audit" | "proofs";
@@ -410,7 +412,7 @@ export default function App() {
           <img src="./vault-logo.png" alt="ShieldVault BNB Logo" className="brand-logo" />
           <div>
             <div className="brand-name">
-              ShieldVault BNB v4.2
+              ShieldVault BNB v4.3
               <span className="brand-tag">AnomaPay SDK 2.0.1</span>
             </div>
             <div className="brand-sub">
@@ -497,7 +499,7 @@ export default function App() {
         <div className="metric-card">
           <div className="metric-label">BEP-20 Pool Contract</div>
           <div className="metric-value">{poolArtifact.bytecodeBytes.toLocaleString()} B</div>
-          <div className="metric-sub">solc 0.8.24 · Foundry fuzz + Anvil E2E PASS</div>
+          <div className="metric-sub">solc 0.8.24 · uint128 cap · 15/15 Foundry + Integrated E2E</div>
         </div>
       </section>
 
@@ -894,7 +896,7 @@ export default function App() {
           <section className="panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">Cross-Language Differential Oracle (TS ≡ Python v4.2)</h2>
+                <h2 className="panel-title">Cross-Language Differential Oracle (TS ≡ Python v4.3)</h2>
                 <p className="panel-subtitle">
                   Independent Python <code>secp256k1</code> oracle verifies NUMS <code>H</code>, Pedersen points,{" "}
                   <strong>all {oracleReport.total_sigma_or_bits_verified} Sigma OR-proof bits</strong>, <code>SHIELD_LEAF_V4</code>, raw binary SHA-256 Merkle root (matching Solidity), and negative wrap/tamper rejection.
@@ -920,8 +922,10 @@ export default function App() {
             <div className="kv-row"><span className="kv-key">Gas (Deploy / DepositBatch / Claim)</span><span className="kv-val">{anvilReport.gasUsed.deployPool} / {anvilReport.gasUsed.depositBatch} / {anvilReport.gasUsed.claimShieldedNote}</span></div>
             <div className="kv-row"><span className="kv-key">BEP-20 Balances (Deposited / Claimed / Remaining)</span><span className="kv-val">{formatMicroToUsdt(BigInt(anvilReport.balancesMicroUsdt.totalDeposited))} / {formatMicroToUsdt(BigInt(anvilReport.balancesMicroUsdt.recipientClaimed))} / {formatMicroToUsdt(BigInt(anvilReport.balancesMicroUsdt.poolRemaining))}</span></div>
             <div className="kv-row"><span className="kv-key">Attacks Reverted On-Chain (Anvil E2E)</span><span className="kv-val" style={{ color: "var(--emerald)" }}>Over-Claim Amount · Arbitrary Nullifier · Spent-Leaf Reuse · Unauthorized Deposit · Cross-Batch Drain · Revoked ASP Root · Front-Run · Double-Spend · Unauthorized Anchor</span></div>
-            <div className="kv-row"><span className="kv-key">On-Chain Privacy Scope</span><span className="kv-val">Deposits hide individual recipients &amp; amounts inside opaque boundLeaf hashes (note, auth, amount, sha256(nf)). Withdrawals (claimShieldedNote) reveal recipient &amp; amount publicly via BEP-20 Transfer and ShieldedNoteClaimed events.</span></div>
-            <div className="kv-row"><span className="kv-key">On-Chain vs. Off-Chain Boundary</span><span className="kv-val">On-chain: BEP-20 custody, leaf-bound amount &amp; nullifierHash, per-batch rootBalance &amp; rootAssociationSet, spentLeaf, ReentrancyGuard &amp; EIP-712 claimAuthority. Off-chain: 64-bit Range Proofs &amp; Schnorr NIZK (no Groth16/RISC0 verifier on-chain yet).</span></div>
+            <div className="kv-row"><span className="kv-key">On-Chain Privacy Scope (Commit-and-Claim Vault)</span><span className="kv-val">Deposits hide individual recipients &amp; amounts inside opaque boundLeaf hashes (note, auth, amount, sha256(nf)). Withdrawals (claimShieldedNote) reveal leafIndex, recipient &amp; amount publicly via BEP-20 Transfer and ShieldedNoteClaimed events, linking each claimed leaf to its deposit batch (not an unlinkable mixer).</span></div>
+            <div className="kv-row"><span className="kv-key">Operator Trust &amp; Off-Chain ZK Boundary</span><span className="kv-val">On-chain: BEP-20 custody (uint128 cap for 18-dec BSC USDT), leaf-bound amount &amp; nullifierHash, per-batch rootBalance &amp; rootAssociationSet, spentLeaf, ReentrancyGuard &amp; EIP-712 claimAuthority. Off-chain: operator deposit-sum check (sum(leaf amounts) == totalAmount), 64-bit Range Proofs &amp; Schnorr NIZK (no Groth16/RISC0 verifier on-chain yet).</span></div>
+            <div className="kv-row"><span className="kv-key">Integrated 18-Dec E2E (Browser Engine → Contract)</span><span className="kv-val" style={{ color: "var(--emerald)" }}>INTEGRATED E2E: {integratedReport.status} · {integratedReport.batchId} · {integratedReport.noteCount} notes · Deposit {BigInt(integratedReport.balancesWei18.totalDeposited) / 10n ** 18n} tUSDT18 (&gt;uint64.max) → Claim {BigInt(integratedReport.balancesWei18.recipientClaimed) / 10n ** 18n} tUSDT18 · Receipt {integratedReport.receiptVerifiedChecks}/7 anchored · ARM Decrypt &quot;{integratedReport.armCiphertextDecryptedLabel}&quot; · 8/8 attacks reverted</span></div>
+            <div className="kv-row"><span className="kv-key">AnomaPay v2 Snapshot (BSC Mainnet 56)</span><span className="kv-val" style={{ color: "var(--emerald)" }}>health {anomaProbeReport.backendHealth.status} (v{anomaProbeReport.backendHealth.body.version}) · testnets: {anomaProbeReport.configurations.testnetCount} · estimate-fee HTTP {anomaProbeReport.estimateFee.status} (base {anomaProbeReport.estimateFee.body.baseFee}, pct {anomaProbeReport.estimateFee.body.percentageFee}, {anomaProbeReport.estimateFee.body.token.decimals}-dec USDT) · estimate-duration HTTP {anomaProbeReport.estimateDuration.status} (~{anomaProbeReport.estimateDuration.body.estimatedTotalSeconds.toFixed(1)}s, {anomaProbeReport.estimateDuration.body.totalResources} resources)</span></div>
             <div className="btn-row" style={{ margin: "12px 0" }}>
               <button type="button" className="ghost-btn" onClick={handleProbeAnomaLive} disabled={anomaLiveLoading}>
                 {anomaLiveLoading ? "Probing AnomaPay v2..." : "Probe Live AnomaPay v2 (BSC 56)"}
@@ -938,7 +942,11 @@ export default function App() {
                     BSC Chain {anomaLive.bscChainId} ProtocolAdapter <code>{shortHex(anomaLive.bscProtocolAdapter, 8, 6)}</code> ·
                     ERC20Forwarder <code>{shortHex(anomaLive.bscForwarder, 8, 6)}</code> ·
                     USDT ${anomaLive.bscUsdtPriceUsd ?? "n/a"} ·
-                    Galileo BSC block #{anomaLive.galileoIndexedBlockBsc?.toLocaleString() ?? "n/a"}.<br />
+                    Galileo BSC block #{anomaLive.galileoIndexedBlockBsc?.toLocaleString() ?? "n/a"} ·
+                    estimate-fee: <strong>HTTP {anomaLive.estimateFeeStatus ?? "n/a"}</strong> (base {anomaLive.baseFee ?? "?"}, {anomaLive.percentageFee ?? "?"}%) ·
+                    estimate-duration: <strong>HTTP {anomaLive.estimateDurationStatus ?? "n/a"}</strong> ({anomaLive.estimatedTotalSeconds != null ? `${anomaLive.estimatedTotalSeconds.toFixed(1)}s` : "n/a"}).
+                    {anomaLive.quoteError ? <><br /><span>Quote warning: {anomaLive.quoteError}</span></> : null}
+                    <br />
                     <span style={{ opacity: 0.9 }}>Blocker for 1 real transfer: {anomaLive.realTransferBlocker}</span>
                   </>
                 ) : (
@@ -954,7 +962,7 @@ export default function App() {
 
       <footer className="footer">
         <div>
-          ShieldVault BNB v4.2 · Official @anomaorg/anoma-app-sdk@2.0.1 + @anomaorg/arm-bindings@2.0.0 Rust-WASM · CSPRNG · 64-Bit Range Proofs · 7-Check Signed Audit · Leaf-Bound BEP-20 Pool.
+          ShieldVault BNB v4.3 · Official @anomaorg/anoma-app-sdk@2.0.1 + @anomaorg/arm-bindings@2.0.0 Rust-WASM · CSPRNG · 64-Bit Range Proofs · 7-Check Signed Audit · 18-Dec Integrated BEP-20 Pool.
         </div>
         <div>Honest disclosure: Live public BSC Testnet deployment requires funded tBNB wallet; EVM tests run on local Anvil Chain-97 devchain.</div>
       </footer>

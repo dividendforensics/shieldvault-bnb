@@ -1,5 +1,5 @@
 /**
- * Official AnomaPay SDK v2.0.1 & ARM Rust-WASM v2.0.0 Adapter (v4.2 Full Lifecycle).
+ * Official AnomaPay SDK v2.0.1 & ARM Rust-WASM v2.0.0 Adapter (v4.3 Full Lifecycle).
  *
  * Uses the real @anomaorg/anoma-app-sdk and @anomaorg/arm-bindings Rust-WASM module:
  * - CSPRNG createUserKeyring() by default (zero public-name key derivation!)

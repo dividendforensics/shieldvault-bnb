@@ -201,7 +201,7 @@ def main():
     unsat_count = sum(1 for t in theorems if t["solver_verdict"] == "UNSAT")
     sat_count = sum(1 for t in theorems if t["solver_verdict"] == "SAT")
     report = {
-        "project": "ShieldVault BNB v4.2",
+        "project": "ShieldVault BNB v4.3",
         "solver": "Z3 SMT Solver (BitVec264 exact mod-N + QF_BV + QF_BOOL)",
         "theorems_total": len(theorems),
         "unsat_safety_proofs": unsat_count,

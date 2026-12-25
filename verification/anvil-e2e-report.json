@@ -7,8 +7,8 @@
     "shieldVaultPool": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512"
   },
   "gasUsed": {
-    "deployPool": "1332421",
-    "depositBatch": "374731",
+    "deployPool": "1334379",
+    "depositBatch": "374711",
     "claimShieldedNote": "155103"
   },
   "balancesMicroUsdt": {

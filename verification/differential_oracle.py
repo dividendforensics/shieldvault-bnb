@@ -248,7 +248,7 @@ def main():
     assert compress(w_excess) == compress(scalar_mul(12345 + 67890, h_pt))
 
     report = {
-        "oracle_status": "CROSS_LANGUAGE_MATCH (TS === PYTHON SECP256K1 v4.2)",
+        "oracle_status": "CROSS_LANGUAGE_MATCH (TS === PYTHON SECP256K1 v4.3)",
         "batch_id": fixture["batchId"],
         "notes_verified": len(fixture["notes"]),
         "range64_proofs_verified": range_checks_passed,

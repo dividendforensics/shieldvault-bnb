@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
+import { encodePacked, sha256 as viemSha256 } from "viem";
 import {
   createRandomUserKeyring,
   decryptArmNoteCiphertext,
@@ -9,11 +10,16 @@ import {
   verifyArmActionSignature,
 } from "../src/core/anomaAdapter";
 import {
+  BSC_USDT_DECIMALS,
+  buildOnchainDepositBundle,
+  computeOnchainBoundLeaf,
   createShieldedBatch,
   encodePayAddress,
   hashPair,
   issueSelectiveDisclosureReceipt,
   parseUsdtToMicro,
+  scaleMicroToTokenUnits,
+  scaleTokenUnitsToMicro,
   verifySelectiveDisclosureReceipt,
 } from "../src/core/shieldEngine";
 import {
@@ -227,5 +233,58 @@ describe("Adversarial Hostile Red-Team Suite (v4.0 — Blocks ALL Prior Audit Ex
       .update(Buffer.concat([Buffer.from(left, "hex"), Buffer.from(right, "hex")]))
       .digest("hex");
     expect(hashPair(left, right)).toBe(expectedSolidityHash);
+  });
+
+  it("9. Performs lossless 6<->18 decimal BSC USDT scaling and rejects sub-micro dust", () => {
+    const micro25k = parseUsdtToMicro("25000"); // 25_000_000_000n
+    const wei25k = scaleMicroToTokenUnits(micro25k, BSC_USDT_DECIMALS);
+    expect(wei25k).toBe(25_000n * 10n ** 18n);
+    expect(wei25k > (1n << 64n) - 1n).toBe(true); // Exceeds uint64.max!
+    expect(scaleTokenUnitsToMicro(wei25k, 18)).toBe(micro25k);
+
+    // 6-decimal identity
+    expect(scaleMicroToTokenUnits(micro25k, 6)).toBe(micro25k);
+    expect(scaleTokenUnitsToMicro(micro25k, 6)).toBe(micro25k);
+
+    // Fractional sub-micro dust (1 wei on 18-dec token) & negative inputs MUST throw
+    expect(() => scaleTokenUnitsToMicro(wei25k + 1n, 18)).toThrow(/dust/i);
+    expect(() => scaleMicroToTokenUnits(-1n, 18)).toThrow();
+    expect(() => scaleTokenUnitsToMicro(-1n, 18)).toThrow();
+    expect(() => scaleMicroToTokenUnits(1n, 5)).toThrow();
+    expect(() => scaleMicroToTokenUnits(1n, 19)).toThrow();
+  });
+
+  it("10. Matches viem/Solidity sha256(abi.encodePacked(...)) byte-for-byte in buildOnchainDepositBundle", () => {
+    const batch = createShieldedBatch({
+      title: "Bridge Parity",
+      totalBudgetMicro: parseUsdtToMicro("25000"),
+      recipients: [
+        { label: "Elena Park", role: "Lead", amountMicro: parseUsdtToMicro("8500"), payAddress: encodePayAddress() },
+        { label: "Marcus Chen", role: "ZK", amountMicro: parseUsdtToMicro("7250"), payAddress: encodePayAddress() },
+      ],
+    });
+    const auths = [
+      "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+    ];
+    const bundle = buildOnchainDepositBundle(batch, auths, 18);
+    expect(bundle.tokenDecimals).toBe(18);
+    expect(bundle.totalOnchainAmount).toBe(25_000n * 10n ** 18n);
+    expect(bundle.leaves.length).toBe(3);
+
+    batch.notes.forEach((n, i) => {
+      const amt18 = n.amountMicro * 10n ** 12n;
+      const nfHash = viemSha256(encodePacked(["bytes32"], [`0x${n.nullifier}`]));
+      const expectedLeaf = viemSha256(
+        encodePacked(
+          ["bytes32", "address", "uint256", "bytes32"],
+          [`0x${n.commitment}`, auths[i] as `0x${string}`, amt18, nfHash]
+        )
+      );
+      expect(`0x${computeOnchainBoundLeaf(n.commitment, auths[i], amt18, n.nullifier)}`).toBe(expectedLeaf);
+      expect(bundle.claimItems[i].boundLeaf).toBe(expectedLeaf);
+      expect(bundle.claimItems[i].onchainAmount).toBe(amt18);
+    });
   });
 });

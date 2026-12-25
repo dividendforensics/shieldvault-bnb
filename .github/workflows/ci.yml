@@ -1,4 +1,4 @@
-name: ShieldVault BNB v4.2 CI
+name: ShieldVault BNB v4.3 CI
 
 on:
   push:
@@ -45,6 +45,9 @@ jobs:
 
       - name: Local Anvil Chain-97 BEP-20 E2E
         run: node scripts/anvil_e2e.mjs
+
+      - name: Integrated Browser-Engine -> 18-Decimal Contract -> Claim E2E
+        run: npx tsx scripts/integrated_e2e.mts
 
       - name: Z3 BitVec(256) Honest Formal Verification (4 UNSAT + 2 SAT)
         run: python verification/verify_shield_z3.py

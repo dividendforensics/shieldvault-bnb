@@ -1,5 +1,5 @@
 {
-  "project": "ShieldVault BNB v4.2",
+  "project": "ShieldVault BNB v4.3",
   "solver": "Z3 SMT Solver (BitVec264 exact mod-N + QF_BV + QF_BOOL)",
   "theorems_total": 6,
   "unsat_safety_proofs": 4,

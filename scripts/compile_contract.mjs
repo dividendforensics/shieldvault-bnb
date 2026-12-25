@@ -48,6 +48,7 @@ if (errors.length > 0 || warnings.length > 0) {
 
 const pool = output.contracts["ShieldVaultPool.sol"]["ShieldVaultPool"];
 const tok = output.contracts["MockBEP20USDT.sol"]["MockBEP20USDT"];
+const tok18 = output.contracts["MockBEP20USDT.sol"]["MockBEP20USDT18"];
 
 if (!pool.evm.bytecode.object || pool.evm.bytecode.object.length < 200) {
   console.error("Invalid ShieldVaultPool bytecode.");
@@ -56,7 +57,7 @@ if (!pool.evm.bytecode.object || pool.evm.bytecode.object.length < 200) {
 
 const artifact = {
   contractName: "ShieldVaultPool",
-  version: "4.2.0",
+  version: "4.3.0",
   compilerVersion: solc.version(),
   optimizer: { enabled: true, runs: 200, viaIR: true, evmVersion: "paris" },
   errorsCount: 0,
@@ -72,10 +73,17 @@ const artifact = {
     bytecodeBytes: tok.evm.bytecode.object.length / 2,
     abi: tok.abi,
   },
+  mockToken18: {
+    contractName: "MockBEP20USDT18",
+    decimals: 18,
+    bytecode: `0x${tok18.evm.bytecode.object}`,
+    bytecodeBytes: tok18.evm.bytecode.object.length / 2,
+    abi: tok18.abi,
+  },
 };
 
 fs.mkdirSync(outDir, { recursive: true });
 fs.writeFileSync(outPath, JSON.stringify(artifact, null, 2), "utf8");
 console.log(
-  `SOLC_COMPILE=OK version=${artifact.compilerVersion} errors=0 warnings=0 poolBytes=${artifact.bytecodeBytes} poolDeployed=${artifact.deployedBytecodeBytes} tokenBytes=${artifact.mockToken.bytecodeBytes}`
+  `SOLC_COMPILE=OK version=${artifact.compilerVersion} errors=0 warnings=0 poolBytes=${artifact.bytecodeBytes} poolDeployed=${artifact.deployedBytecodeBytes} tokenBytes=${artifact.mockToken.bytecodeBytes} token18Bytes=${artifact.mockToken18.bytecodeBytes}`
 );
