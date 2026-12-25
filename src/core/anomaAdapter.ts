@@ -1,18 +1,21 @@
 /**
- * Official AnomaPay SDK v2.0.1 & ARM Rust-WASM v2.0.0 Adapter.
+ * Official AnomaPay SDK v2.0.1 & ARM Rust-WASM v2.0.0 Adapter (v4.0 Full Lifecycle).
  *
- * Uses the real @anomaorg/anoma-app-sdk and @anomaorg/arm-bindings WASM module:
- * - 135-byte Base58 + CRC32 Anoma Pay Address codec:
- *     Authority PK (33B) | Discovery PK (33B) | Encryption PK (33B) | Nullifier Key Commitment (32B) | CRC32 (4B)
- * - Real Rust-WASM ActionTree & AuthoritySigningKey.authorize("TokenTransferAuthorization", ...)
- * - Real calculateLabelRef(forwarderAddress, tokenAddress)
+ * Uses the real @anomaorg/anoma-app-sdk and @anomaorg/arm-bindings Rust-WASM module:
+ * - CSPRNG createUserKeyring() by default (zero public-name key derivation!)
+ * - 135-byte raw (184-char Base58 + CRC32) Anoma Pay Address codec
+ * - Real ARM Resource.create(), resource.commitment(), resource.nullifier(), resource.encode()/decode()
+ * - Real ARM Ciphertext.encrypt() / Ciphertext.decrypt() (rejects wrong key cryptographically!)
+ * - Real ARM ActionTree, tree.root(), tree.toWitness() (Permit2 witness)
+ * - Real ARM AuthoritySigningKey.authorize/sign + AuthorityVerifyingKey.verify()!
  */
 
 import {
   AUTH_SIGNATURE_DOMAIN,
   PAY_ADDRESS_BYTE_LENGTH,
-  authorizeActions,
   calculateLabelRef,
+  calculateValueRefFromAuth,
+  createUserKeyring,
   createUserKeyringFromIkm,
   decodePayAddress,
   encodePayAddress as sdkEncodePayAddress,
@@ -21,16 +24,34 @@ import {
   isValidPayAddress as sdkIsValidPayAddress,
   type PayAddress,
   type UserKeyring,
+  type UserPublicKeys,
 } from "@anomaorg/anoma-app-sdk";
 import { stringToBytes, toHex } from "@anomaorg/anoma-app-sdk/primitives";
-import { Digest } from "@anomaorg/arm-bindings";
+import {
+  ActionTree,
+  AuthoritySignature,
+  AuthoritySigningKey,
+  AuthorityVerifyingKey,
+  Ciphertext,
+  Digest,
+  NullifierKey,
+  NullifierKeyCommitment,
+  PublicKey,
+  Resource,
+  SecretKey,
+  deriveNonceFromNullifiers,
+  hashBytes,
+  randomBytes,
+  type EncodedResource,
+} from "@anomaorg/arm-bindings";
 import type { Address } from "viem";
 import { sha256 } from "./sha256";
 
 export const OFFICIAL_SDK_VERSION = "2.0.1";
 export const OFFICIAL_ARM_VERSION = "2.0.0";
 export const ANOMA_KEYRING_SALT = "anoma-pay:keyring-seed";
-// Illustrative BSC Testnet USDT & forwarder addresses for calculateLabelRef demonstration
+export const RECEIPT_SIGNATURE_DOMAIN = "ShieldVaultAuditReceiptV4";
+// Reference BSC Testnet USDT contract address (used strictly for ARM calculateLabelRef binding)
 export const BSC_TESTNET_USDT: Address = "0x337610d27c682E347C9cD60BD4b3b107C9d34dDd";
 export const ANOMA_FORWARDER_REF: Address = "0x000000000000000000000000000000000000A097";
 
@@ -46,6 +67,7 @@ export interface DecodedPayAddressReport {
   valid: boolean;
   totalBytes: number;
   expectedBytes: number;
+  stringLength: number;
   authorityPkHex: string;
   discoveryPkHex: string;
   encryptionPkHex: string;
@@ -54,16 +76,44 @@ export interface DecodedPayAddressReport {
   error?: string;
 }
 
-export interface ArmAuthorizationResult {
+export interface ArmShieldedNoteArtifact {
+  encodedResource: EncodedResource;
+  armCommitmentHex: string;
+  armNullifierHex: string;
+  derivedNonceHex: string;
+  labelRefHex: string;
+  valueRefHex: string;
+  logicRefHex: string;
+  ciphertextHex: string;
+  ciphertextWords: number;
+  ciphertextHashHex: string;
+  recipientEncryptionSkHex: string; // Retained ONLY inside client demo wallet for decrypt test
+  recipientEncryptionPkHex: string;
+  recipientNullifierKeyHex: string; // Retained ONLY inside client demo wallet for spend test
+}
+
+export interface ArmActionAuthResult {
   domain: string;
+  actionTreeRootHex: string;
+  permit2WitnessHex: string;
+  tagCount: number;
   signatureHex: string;
   signatureBytes: number;
-  labelRefHex: string;
-  actionDigestHex: string;
   signerAuthorityPkHex: string;
-  forwarderAddress: Address;
-  tokenAddress: Address;
+  verifiedByWasm: boolean;
   execMs: number;
+}
+
+export interface AnomaParametersPreview {
+  schema: "anoma-app-sdk/v2.0.1";
+  actionTreeRootHex: string;
+  permit2WitnessHex: string;
+  consumedNullifiers: string[];
+  createdCommitments: string[];
+  authorizationDomain: string;
+  authorizationSignatureHex: string;
+  signerAuthorityPkHex: string;
+  verified: boolean;
 }
 
 let wasmInitPromise: Promise<AnomaWasmStatus> | null = null;
@@ -81,10 +131,22 @@ function nowMs(): number {
   return Date.now();
 }
 
-function bytesToHex(bytes: Uint8Array): string {
+export function bytesToHex(bytes: Uint8Array): string {
   let out = "";
   for (let i = 0; i < bytes.length; i++) {
     out += bytes[i].toString(16).padStart(2, "0");
+  }
+  return out;
+}
+
+export function hexToBytes(hex: string): Uint8Array {
+  const clean = hex.startsWith("0x") ? hex.slice(2).toLowerCase() : hex.toLowerCase();
+  if (clean.length % 2 !== 0 || !/^[0-9a-f]*$/.test(clean)) {
+    throw new Error(`Invalid hex string (len=${clean.length}).`);
+  }
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = Number.parseInt(clean.slice(i * 2, i * 2 + 2), 16);
   }
   return out;
 }
@@ -107,7 +169,6 @@ function decodeBase58(input: string): Uint8Array {
       carry >>= 8;
     }
   }
-  // Handle leading '1' zero bytes
   for (let i = 0; i < input.length && input[i] === "1"; i++) {
     bytes.push(0);
   }
@@ -152,24 +213,38 @@ export async function ensureAnomaWasmReady(): Promise<AnomaWasmStatus> {
   return wasmInitPromise;
 }
 
-export function deriveKeyringFromLabel(label: string, seedOverride?: string): UserKeyring {
-  const seedText = seedOverride ?? `shieldvault-bnb-demo:${label.trim().toLowerCase() || "recipient"}`;
-  const ikmHex = sha256(`ANOMA_IKM_V1|${seedText}`);
-  const ikmBytes = stringToBytes(ikmHex);
-  return createUserKeyringFromIkm(ikmBytes, ANOMA_KEYRING_SALT);
+/**
+ * Generates a fresh CSPRNG-backed Anoma UserKeyring via official SDK.
+ */
+export function createRandomUserKeyring(): UserKeyring {
+  return createUserKeyring();
 }
 
 /**
- * Produces a 100% real 135-byte CRC32 Base58 Anoma Pay Address via official SDK.
+ * Deterministic keyring strictly for reproducible test/oracle fixtures.
+ * Never used as the default runtime key generator!
  */
-export function deriveOfficialPayAddress(label: string, seedOverride?: string): {
+export function deriveDeterministicTestKeyring(seedTag: string): UserKeyring {
+  const ikmHex = sha256(`ANOMA_TEST_IKM_V4|${seedTag}`);
+  return createUserKeyringFromIkm(stringToBytes(ikmHex), ANOMA_KEYRING_SALT);
+}
+
+/**
+ * Encodes an authentic 135-byte raw (184-char Base58 + CRC32) Anoma Pay Address.
+ * Uses CSPRNG by default; pass explicit `deterministicTestSeed` ONLY in tests/oracles.
+ */
+export function generateOfficialPayAddress(deterministicTestSeed?: string): {
   payAddress: PayAddress;
   keyring: UserKeyring;
+  publicKeys: UserPublicKeys;
 } {
-  const keyring = deriveKeyringFromLabel(label, seedOverride);
-  const pubKeys = extractUserPublicKeys(keyring);
-  const payAddress = sdkEncodePayAddress(pubKeys);
-  return { payAddress, keyring };
+  const keyring =
+    deterministicTestSeed !== undefined
+      ? deriveDeterministicTestKeyring(deterministicTestSeed)
+      : createRandomUserKeyring();
+  const publicKeys = extractUserPublicKeys(keyring);
+  const payAddress = sdkEncodePayAddress(publicKeys);
+  return { payAddress, keyring, publicKeys };
 }
 
 export function isOfficialPayAddressValid(addr: string): boolean {
@@ -178,6 +253,10 @@ export function isOfficialPayAddressValid(addr: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function decodeOfficialPayAddress(addr: string): UserPublicKeys {
+  return decodePayAddress(addr.trim() as PayAddress);
 }
 
 export function inspectOfficialPayAddress(addr: string): DecodedPayAddressReport {
@@ -190,6 +269,7 @@ export function inspectOfficialPayAddress(addr: string): DecodedPayAddressReport
         valid: false,
         totalBytes: raw.length,
         expectedBytes: PAY_ADDRESS_BYTE_LENGTH,
+        stringLength: trimmed.length,
         authorityPkHex: "",
         discoveryPkHex: "",
         encryptionPkHex: "",
@@ -197,7 +277,7 @@ export function inspectOfficialPayAddress(addr: string): DecodedPayAddressReport
         crc32Hex: raw.length >= 4 ? bytesToHex(raw.slice(raw.length - 4)) : "",
         error:
           raw.length !== PAY_ADDRESS_BYTE_LENGTH
-            ? `Expected ${PAY_ADDRESS_BYTE_LENGTH} bytes, got ${raw.length} bytes.`
+            ? `Expected ${PAY_ADDRESS_BYTE_LENGTH} raw bytes, got ${raw.length} bytes.`
             : "CRC32 checksum mismatch — Pay Address is corrupted or tampered.",
       };
     }
@@ -207,6 +287,7 @@ export function inspectOfficialPayAddress(addr: string): DecodedPayAddressReport
       valid: true,
       totalBytes: raw.length,
       expectedBytes: PAY_ADDRESS_BYTE_LENGTH,
+      stringLength: trimmed.length,
       authorityPkHex: bytesToHex(decoded.authorityPublicKey),
       discoveryPkHex: bytesToHex(decoded.discoveryPublicKey),
       encryptionPkHex: bytesToHex(decoded.encryptionPublicKey),
@@ -218,6 +299,7 @@ export function inspectOfficialPayAddress(addr: string): DecodedPayAddressReport
       valid: false,
       totalBytes: 0,
       expectedBytes: PAY_ADDRESS_BYTE_LENGTH,
+      stringLength: trimmed.length,
       authorityPkHex: "",
       discoveryPkHex: "",
       encryptionPkHex: "",
@@ -229,43 +311,254 @@ export function inspectOfficialPayAddress(addr: string): DecodedPayAddressReport
 }
 
 /**
- * Executes real Rust-WASM Anoma Resource Machine action authorization:
- *   1. calculateLabelRef(forwarder, token)
- *   2. Digest.fromHex(merkleRoot)
- *   3. authorizeActions([actionDigest, labelRef], authoritySecretKey)
- *      under official domain "TokenTransferAuthorization".
+ * Full real Rust-WASM ARM shielded note creation:
+ *   1. Resource.create(logicRef, labelRef, quantity, valueRef, isEphemeral=false, nonce, nkCmt)
+ *   2. resource.commitment() & resource.nullifier(nk) & deriveNonceFromNullifiers()
+ *   3. Ciphertext.encrypt(noteJsonBytes, recvEncPk, senderEncSk)
  */
-export function signBatchWithArmWasm(
-  merkleRootHex: string,
-  signerSeed: string,
-  forwarderAddress: Address = ANOMA_FORWARDER_REF,
-  tokenAddress: Address = BSC_TESTNET_USDT
-): ArmAuthorizationResult {
+export function createArmShieldedNote(params: {
+  quantityMicro: bigint;
+  recipientKeyring: UserKeyring;
+  senderKeyring: UserKeyring;
+  memoPayload: Record<string, string>;
+  outputIndex: number;
+  forwarderAddress?: Address;
+  tokenAddress?: Address;
+  deterministicNonceHex?: string;
+}): ArmShieldedNoteArtifact {
   if (!cachedWasmStatus.ready) {
-    throw new Error("Anoma ARM WASM is not initialized yet. Call ensureAnomaWasmReady() first.");
+    throw new Error("Anoma ARM WASM not initialized. Call ensureAnomaWasmReady() first.");
   }
+  const {
+    quantityMicro,
+    recipientKeyring,
+    senderKeyring,
+    memoPayload,
+    outputIndex,
+    forwarderAddress = ANOMA_FORWARDER_REF,
+    tokenAddress = BSC_TESTNET_USDT,
+    deterministicNonceHex,
+  } = params;
 
-  const t0 = nowMs();
-  const cleanRoot = merkleRootHex.startsWith("0x")
-    ? merkleRootHex.slice(2).toLowerCase()
-    : merkleRootHex.toLowerCase();
-
-  const keyring = deriveKeyringFromLabel("treasury-operator", signerSeed);
+  const recvPub = extractUserPublicKeys(recipientKeyring);
+  const logicRef = hashBytes(new TextEncoder().encode("SHIELDVAULT_BNB_TRANSFER_LOGIC_V4"));
   const labelRef = calculateLabelRef(forwarderAddress, tokenAddress);
-  const actionDigest = Digest.fromHex(cleanRoot);
-  const signature = authorizeActions([actionDigest, labelRef], keyring.authorityKeyPair.privateKey);
-  const sigBytes = signature.toBytes();
+  const recvAuthVk = new AuthorityVerifyingKey(recvPub.authorityPublicKey);
+  const valueRef = calculateValueRefFromAuth(recvAuthVk, toHex(recvPub.encryptionPublicKey));
+
+  const nonceBytes =
+    deterministicNonceHex !== undefined ? hexToBytes(deterministicNonceHex) : randomBytes();
+  const nonce = Digest.fromBytes(nonceBytes);
+  const nkCmt = new NullifierKeyCommitment(recvPub.nullifierKeyCommitment);
+
+  const resource = Resource.create(
+    logicRef,
+    labelRef,
+    quantityMicro,
+    valueRef,
+    false,
+    nonce,
+    nkCmt
+  );
+
+  const encodedResource = resource.encode();
+  const armCommitmentHex = resource.commitment().toHex().toLowerCase();
+  const nk = new NullifierKey(recipientKeyring.nullifierKeyPair.nk);
+  const nfDigest = resource.nullifier(nk);
+  const armNullifierHex = nfDigest.toHex().toLowerCase();
+  const derivedNonceHex = deriveNonceFromNullifiers(outputIndex, [nfDigest]).toHex().toLowerCase();
+
+  // Encrypt note opening memo using real ARM Rust-WASM Ciphertext.encrypt
+  const senderEncSk = new SecretKey(senderKeyring.encryptionKeyPair.privateKey);
+  const recvEncPk = new PublicKey(recvPub.encryptionPublicKey);
+  const plaintext = new TextEncoder().encode(
+    JSON.stringify({
+      ...memoPayload,
+      quantityMicro: quantityMicro.toString(),
+      armCommitmentHex,
+      nonceHex: bytesToHex(nonceBytes),
+    })
+  );
+  const ct = Ciphertext.encrypt(plaintext, recvEncPk, senderEncSk);
+  const ctBytes = ct.inner();
+  const ciphertextHex = bytesToHex(ctBytes);
+  const ciphertextHashHex = sha256(`ARM_CT_V4|${ciphertextHex}`);
 
   return {
+    encodedResource,
+    armCommitmentHex,
+    armNullifierHex,
+    derivedNonceHex,
+    labelRefHex: labelRef.toHex().toLowerCase(),
+    valueRefHex: valueRef.toHex().toLowerCase(),
+    logicRefHex: logicRef.toHex().toLowerCase(),
+    ciphertextHex,
+    ciphertextWords: ct.asWords().length,
+    ciphertextHashHex,
+    recipientEncryptionSkHex: bytesToHex(recipientKeyring.encryptionKeyPair.privateKey),
+    recipientEncryptionPkHex: bytesToHex(recvPub.encryptionPublicKey),
+    recipientNullifierKeyHex: bytesToHex(recipientKeyring.nullifierKeyPair.nk),
+  };
+}
+
+/**
+ * Re-computes an ARM Resource commitment from its encoded fields via Rust-WASM.
+ */
+export function verifyEncodedArmResource(
+  encoded: EncodedResource,
+  expectedCommitmentHex: string,
+  expectedQuantityMicro: bigint
+): boolean {
+  try {
+    if (!cachedWasmStatus.ready) return false;
+    const res = Resource.decode(encoded);
+    const cmt = res.commitment().toHex().toLowerCase();
+    return cmt === expectedCommitmentHex.toLowerCase() && encoded.quantity === expectedQuantityMicro;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Decrypts a real ARM Rust-WASM Ciphertext payload.
+ * Throws cryptographically if given any key other than the intended recipient's secret key.
+ */
+export function decryptArmNoteCiphertext(
+  ciphertextHex: string,
+  receiverEncryptionSkHex: string
+): Record<string, string> {
+  if (!cachedWasmStatus.ready) {
+    throw new Error("Anoma ARM WASM not initialized.");
+  }
+  const ct = Ciphertext.fromBytes(hexToBytes(ciphertextHex));
+  const sk = new SecretKey(hexToBytes(receiverEncryptionSkHex));
+  const decryptedBytes = ct.decrypt(sk);
+  return JSON.parse(new TextDecoder().decode(decryptedBytes)) as Record<string, string>;
+}
+
+/**
+ * Builds an authentic ARM ActionTree over all consumed nullifiers + created commitments,
+ * signs under official domain "TokenTransferAuthorization", AND immediately verifies
+ * the signature with real Rust-WASM AuthorityVerifyingKey.verify().
+ */
+export function authorizeAndVerifyArmAction(
+  consumedNullifiersHex: string[],
+  createdCommitmentsHex: string[],
+  operatorKeyring: UserKeyring
+): ArmActionAuthResult {
+  if (!cachedWasmStatus.ready) {
+    throw new Error("Anoma ARM WASM not initialized. Call ensureAnomaWasmReady() first.");
+  }
+  const t0 = nowMs();
+  const leaves: Digest[] = [
+    ...consumedNullifiersHex.map((h) => Digest.fromHex(h.replace(/^0x/, ""))),
+    ...createdCommitmentsHex.map((h) => Digest.fromHex(h.replace(/^0x/, ""))),
+  ];
+  if (leaves.length === 0) {
+    throw new Error("ActionTree requires at least one tag leaf.");
+  }
+
+  const tree = new ActionTree(leaves);
+  const root = tree.root();
+  const permit2WitnessHex = tree.toWitness();
+  const authSk = AuthoritySigningKey.fromBytes(operatorKeyring.authorityKeyPair.privateKey);
+  const authVk = AuthorityVerifyingKey.fromSigningKey(authSk);
+  const sig = authSk.authorize(AUTH_SIGNATURE_DOMAIN, tree);
+
+  // Real Rust-WASM cryptographic verification (throws on invalid signature!)
+  authVk.verify(AUTH_SIGNATURE_DOMAIN, root.toBytes(), sig);
+
+  const sigBytes = sig.toBytes();
+  return {
     domain: AUTH_SIGNATURE_DOMAIN,
+    actionTreeRootHex: root.toHex().toLowerCase(),
+    permit2WitnessHex,
+    tagCount: leaves.length,
     signatureHex: bytesToHex(sigBytes),
     signatureBytes: sigBytes.length,
-    labelRefHex: bytesToHex(labelRef.toBytes()),
-    actionDigestHex: cleanRoot,
-    signerAuthorityPkHex: toHex(keyring.authorityKeyPair.publicKey).slice(2),
-    forwarderAddress,
-    tokenAddress,
+    signerAuthorityPkHex: bytesToHex(operatorKeyring.authorityKeyPair.publicKey),
+    verifiedByWasm: true,
     execMs: Math.max(0.01, Number((nowMs() - t0).toFixed(2))),
+  };
+}
+
+/**
+ * Standalone Rust-WASM verifier for an ARM TokenTransferAuthorization signature.
+ */
+export function verifyArmActionSignature(
+  tagDigestsHex: string[],
+  signatureHex: string,
+  expectedAuthorityPkHex: string
+): boolean {
+  try {
+    if (!cachedWasmStatus.ready || tagDigestsHex.length === 0) return false;
+    const tree = new ActionTree(tagDigestsHex.map((h) => Digest.fromHex(h.replace(/^0x/, ""))));
+    const root = tree.root();
+    const vk = new AuthorityVerifyingKey(hexToBytes(expectedAuthorityPkHex));
+    const sig = AuthoritySignature.fromBytes(hexToBytes(signatureHex));
+    vk.verify(AUTH_SIGNATURE_DOMAIN, root.toBytes(), sig);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Signs arbitrary canonical bytes (e.g. Selective-Disclosure Audit Receipt) using
+ * real Rust-WASM AuthoritySigningKey.sign() with dedicated domain separation.
+ */
+export function signAuditReceiptWithArm(
+  canonicalPayload: string,
+  operatorKeyring: UserKeyring
+): { signatureHex: string; signerAuthorityPkHex: string; domain: string } {
+  if (!cachedWasmStatus.ready) {
+    throw new Error("Anoma ARM WASM not initialized.");
+  }
+  const authSk = AuthoritySigningKey.fromBytes(operatorKeyring.authorityKeyPair.privateKey);
+  const msgBytes = new TextEncoder().encode(canonicalPayload);
+  const sig = authSk.sign(RECEIPT_SIGNATURE_DOMAIN, msgBytes);
+  return {
+    signatureHex: bytesToHex(sig.toBytes()),
+    signerAuthorityPkHex: bytesToHex(operatorKeyring.authorityKeyPair.publicKey),
+    domain: RECEIPT_SIGNATURE_DOMAIN,
+  };
+}
+
+/**
+ * Verifies an ARM-signed Selective-Disclosure Audit Receipt via real Rust-WASM
+ * AuthorityVerifyingKey.verify() against the trusted operator public key.
+ */
+export function verifyAuditReceiptWithArm(
+  canonicalPayload: string,
+  signatureHex: string,
+  expectedOperatorAuthorityPkHex: string
+): boolean {
+  try {
+    if (!cachedWasmStatus.ready) return false;
+    const vk = new AuthorityVerifyingKey(hexToBytes(expectedOperatorAuthorityPkHex));
+    const sig = AuthoritySignature.fromBytes(hexToBytes(signatureHex));
+    vk.verify(RECEIPT_SIGNATURE_DOMAIN, new TextEncoder().encode(canonicalPayload), sig);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function buildAnomaParametersPreview(
+  consumedNullifiers: string[],
+  createdCommitments: string[],
+  actionAuth: ArmActionAuthResult
+): AnomaParametersPreview {
+  return {
+    schema: "anoma-app-sdk/v2.0.1",
+    actionTreeRootHex: actionAuth.actionTreeRootHex,
+    permit2WitnessHex: actionAuth.permit2WitnessHex,
+    consumedNullifiers,
+    createdCommitments,
+    authorizationDomain: actionAuth.domain,
+    authorizationSignatureHex: actionAuth.signatureHex,
+    signerAuthorityPkHex: actionAuth.signerAuthorityPkHex,
+    verified: actionAuth.verifiedByWasm,
   };
 }
 

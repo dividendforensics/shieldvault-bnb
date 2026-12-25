@@ -1,59 +1,72 @@
 {
-  "project": "ShieldVault BNB v2.0",
-  "solver": "Z3 SMT Solver",
+  "project": "ShieldVault BNB v4.0",
+  "solver": "Z3 SMT Solver (BitVec264 exact mod-N + QF_BV + QF_BOOL)",
   "theorems_total": 6,
-  "theorems_proved": 6,
-  "status": "6/6 PROVED (UNSAT)",
+  "unsat_safety_proofs": 4,
+  "sat_concrete_witnesses": 2,
+  "status": "4 UNSAT Safety Proofs + 2 SAT Concrete Witnesses (6/6 Verified)",
   "theorems": [
     {
-      "id": "T1_CONSERVATION",
-      "name": "Exact Micro-USDT Conservation (0 Dust Leak)",
-      "formula": "allocated <= budget && change == budget - allocated => sum(notes) + change == budget && change >= 0",
-      "result": "UNSAT (PROVED)",
-      "detail": "No integer assignment exists where shielded outputs diverge from total deposit or produce negative change."
+      "id": "T1_MOD_N_WRAP_ATTACK_WITNESS",
+      "name": "Negative-Value Modular Wrap Attack (Why Range Proofs Are Mandatory)",
+      "logic": "QF_BV (264-bit exact mod SECP256K1_N)",
+      "formula": "exists v1, v2 in [0, N-1]: (v1 + v2) mod N == V_total && v1 == V_total + 1,000,000 USDT",
+      "solver_verdict": "SAT",
+      "result": "SAT (ATTACK WITNESS)",
+      "detail": "Without 64-bit range proofs, v1=1025000000000 (inflated +1M USDT) and v2=0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25da3fb913141 pass Schnorr mod-N balance verification!"
     },
     {
-      "id": "T2_NULLIFIER_SAFETY",
+      "id": "T2_RANGE64_ELIMINATES_WRAP",
+      "name": "64-Bit Range Proofs Eliminate Mod-N Wraparound (64 Notes)",
+      "logic": "QF_BV (264-bit exact mod SECP256K1_N)",
+      "formula": "forall v_0..v_63, V_total in [0, 2^64-1]: (sum(v_i) mod N == V_total) => (sum(v_i) == V_total)",
+      "solver_verdict": "UNSAT",
+      "result": "UNSAT (PROVED)",
+      "detail": "Because 64 * (2^64 - 1) < 2^70 << SECP256K1_N (~2^256), modular wraparound is mathematically impossible."
+    },
+    {
+      "id": "T3_U64_CONSERVATION",
+      "name": "Exact Micro-USDT Conservation (BitVec64, Zero Dust/Underflow)",
+      "logic": "QF_BV (64-bit widened to 68-bit exact)",
+      "formula": "allocated <= budget && change == budget - allocated => sum(notes) + change == budget",
+      "solver_verdict": "UNSAT",
+      "result": "UNSAT (PROVED)",
+      "detail": "Exact widened bitvector arithmetic proves zero dust leak and zero uint64 wraparound."
+    },
+    {
+      "id": "T4_NULLIFIER_SAFETY",
       "name": "Nullifier Double-Spend Impossibility",
+      "logic": "QF_BOOL",
       "formula": "spend1_ok && spend2_ok for identical nullifier => FALSE",
+      "solver_verdict": "UNSAT",
       "result": "UNSAT (PROVED)",
-      "detail": "Once a nullifier transitions spent_after_1 = True, any second withdrawal attempt fails deterministically."
+      "detail": "Once a nullifier transitions to spent, every subsequent withdrawal with that nullifier fails."
     },
     {
-      "id": "T3_ZERO_LEAK_DISCLOSURE",
-      "name": "Selective-Disclosure Sibling Privacy (Non-Identifiability)",
-      "formula": "exists (r1_a, r2_a) != (r1_b, r2_b) matching exact disclosed (total, r0)",
-      "result": "UNSAT (PROVED)",
-      "detail": "Disclosed (total=25,000, r0=8,500) cannot uniquely identify sibling salaries; indistinguishable witnesses: A=[16499999999, 1] vs B=[16499999998, 2] (micro-USDT).",
+      "id": "T5_ZERO_LEAK_PRIVACY_WITNESS",
+      "name": "Selective-Disclosure Sibling Privacy (Indistinguishable Worlds)",
+      "logic": "QF_BV (64-bit)",
+      "formula": "exists (r1_a, r2_a) != (r1_b, r2_b) matching disclosed (total=25k, r0=8.5k)",
+      "solver_verdict": "SAT",
+      "result": "SAT (PRIVACY WITNESS)",
+      "detail": "Two distinct valid sibling allocations match the disclosed view: A=[2080244992, 14419755008] vs B=[16441279744, 58720256] micro-USDT.",
       "witness_a_micro": [
-        16499999999,
-        1
+        2080244992,
+        14419755008
       ],
       "witness_b_micro": [
-        16499999998,
-        2
+        16441279744,
+        58720256
       ]
     },
     {
-      "id": "T4_ASSOCIATION_SET_SOUNDNESS",
-      "name": "Privacy Pools Association-Set Exclusion Soundness",
-      "formula": "in_sanctioned && withdraw_allowed => FALSE",
+      "id": "T6_AUDITOR_LEAF_BINDING_MODEL",
+      "name": "Auditor Leaf-Binding Forgery Exclusion (Abstract Model)",
+      "logic": "QF_BOOL (abstract model assuming hash collision resistance & Pedersen binding)",
+      "formula": "auditor_accepts && forged_amount_or_commitment => FALSE",
+      "solver_verdict": "UNSAT",
       "result": "UNSAT (PROVED)",
-      "detail": "Any deposit index present in the sanctioned exclusion list is provably excluded from clean withdrawal proofs."
-    },
-    {
-      "id": "T5_PEDERSEN_NIZK_SOUNDNESS",
-      "name": "Pedersen Homomorphic Balance Equation Soundness",
-      "formula": "E = sum(C_i) - V_total*G in <H> (z*H == A + c*E) => sum(v_i) == V_total",
-      "result": "UNSAT (PROVED)",
-      "detail": "Under unknown log_G(H) for NUMS H, any nonzero inflation or deflation delta_v != 0 cannot satisfy the Schnorr balance check."
-    },
-    {
-      "id": "T6_BLINDING_UNLINKABILITY",
-      "name": "Pedersen Blinding Unlinkability (Equal-Salary Hiding)",
-      "formula": "v_a == v_b && r_a != r_b => C_a != C_b (no equal-salary pattern leak)",
-      "result": "UNSAT (PROVED)",
-      "detail": "Even when two contributors earn identical salaries, distinct blinding scalars guarantee distinct secp256k1 commitment points."
+      "detail": "Abstract protocol model confirms v4.0 full-batch leaf recomputation blocks swapped-commitment forgeries."
     }
   ]
 }

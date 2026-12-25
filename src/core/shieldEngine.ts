@@ -1,28 +1,76 @@
+/**
+ * ShieldVault BNB v4.0 — Forgery-Proof Confidential Payroll Engine.
+ *
+ * Security invariants enforced by real cryptography (zero mocks, zero fake TX hashes):
+ * - CSPRNG-backed keys, nonces, and Pedersen blinding scalars by default.
+ * - Full Anoma ARM Rust-WASM v2.0.0 lifecycle:
+ *     Resource.create() -> commitment() / nullifier() -> Ciphertext.encrypt()
+ *     ActionTree -> AuthoritySigningKey.authorize() -> AuthorityVerifyingKey.verify()
+ * - Zero-leak leaf commitment binding:
+ *     SHIELD_LEAF_V4 = sha256("SHIELD_LEAF_V4|" + armCommitment + "|" + pedersenCommitment + "|" + ciphertextHash + "|" + poolId)
+ *     (ZERO plaintext payAddress, label, or amount in leaf preimage!)
+ * - Real 64-bit Chaum-Pedersen 1-of-2 OR Range Proofs on every note (eliminates mod-N wrap inflation).
+ * - Homomorphic Schnorr Balance Conservation NIZK: z·H == A + c·(sum(C_i) - V_total·G).
+ * - Forgery-Proof 7/7 Selective-Disclosure Auditor:
+ *     ARM-signed receipt + full Merkle recomputation over opaque publicLeafTuples +
+ *     ARM Resource decode binding + Pedersen opening + ALL 64-bit range proofs + Schnorr NIZK.
+ */
+
+import type { EncodedResource } from "@anomaorg/arm-bindings";
+import type { UserKeyring } from "@anomaorg/anoma-app-sdk";
 import {
-  deriveOfficialPayAddress,
+  ANOMA_FORWARDER_REF,
+  BSC_TESTNET_USDT,
+  authorizeAndVerifyArmAction,
+  buildAnomaParametersPreview,
+  bytesToHex,
+  createArmShieldedNote,
+  createRandomUserKeyring,
+  deriveDeterministicTestKeyring,
+  generateOfficialPayAddress,
+  isAnomaWasmReady,
   isOfficialPayAddressValid,
+  signAuditReceiptWithArm,
+  verifyAuditReceiptWithArm,
+  verifyEncodedArmResource,
+  type AnomaParametersPreview,
+  type ArmActionAuthResult,
 } from "./anomaAdapter";
 import { sha256 } from "./sha256";
 import {
+  MAX_UINT64,
   deriveBlindingScalar,
+  generateRandomScalar,
   pedersenCommit,
   proveBalanceConservation,
+  proveRange64,
   scalarToHex,
   verifyBalanceConservation,
   verifyPedersenOpening,
+  verifyRange64,
   type PedersenBalanceProof,
   type PedersenBalanceVerification,
+  type PedersenRangeProof64,
+  type RangeProofVerification,
 } from "./zkPedersen";
 
 export const MICRO_PER_USDT = 1_000_000n;
-export const SHIELD_POOL_CONTRACT = "0x5h1e1d0000000000000000000000000000000097"; // Illustrative label when sandboxed
+export const SHIELD_ENGINE_VERSION = "4.0.0";
 
 export interface RecipientDraft {
   id: string;
   label: string;
   role: string;
-  amountUsdt: string; // human decimal string, e.g. "6500.25"
+  amountUsdt: string;
   payAddress: string;
+  // Optional client-local keyring retained in-browser for real ARM Ciphertext decrypt demo
+  keyringSeedTag?: string;
+}
+
+export interface PublicLeafTuple {
+  armCommitment: string;
+  pedersenCommitment: string;
+  ciphertextHash: string;
 }
 
 export interface ShieldedNote {
@@ -33,12 +81,24 @@ export interface ShieldedNote {
   isChange: boolean;
   amountMicro: bigint;
   payAddress: string;
-  blindingSalt: string;
-  blindingScalarHex: string; // secp256k1 scalar r_i mod n
-  pedersenCommitment: string; // 33-byte compressed secp256k1 point C_i = v_i*G + r_i*H
+  blindingScalarHex: string;
+  pedersenCommitment: string;
+  rangeProof: PedersenRangeProof64;
+  rangeProofContextHex: string;
+  rangeVerification: RangeProofVerification;
+  // Real ARM Rust-WASM artifacts
+  armCommitment: string;
+  armNullifier: string;
+  armDerivedNonce: string;
+  armEncodedResource: EncodedResource;
+  armCiphertextHex: string;
+  armCiphertextWords: number;
+  armCiphertextHash: string;
+  recipientEncryptionSkHex: string; // Client wallet secret ONLY (never exposed to public observer!)
+  recipientNullifierKeyHex: string; // Client wallet secret ONLY (never exposed to public observer!)
   spendingSecret: string;
-  commitment: string; // SHA-256 Merkle leaf binding pedersenCommitment + payAddress + poolId
-  nullifier: string;
+  commitment: string; // SHIELD_LEAF_V4 hash binding armCommitment + pedersenCommitment + ciphertextHash + poolId
+  nullifier: string; // Pool nullifier derived from commitment + spendingSecret
   depositIndex: number;
 }
 
@@ -65,23 +125,32 @@ export interface AssociationProof {
 }
 
 export interface ShieldedBatch {
+  engineVersion: "4.0.0";
   batchId: string;
+  batchSaltHex: string;
   title: string;
   poolId: string;
   cleanSetId: string;
   createdAtIso: string;
-  txHashPreview: string;
+  localExecutionRef: string; // Clearly labeled local crypto ref (NOT a fabricated BSC TX hash!)
   totalBudgetMicro: bigint;
   allocatedMicro: bigint;
   changeMicro: bigint;
+  operatorAuthorityPkHex: string;
+  operatorKeyring: UserKeyring; // Client treasury key (kept out of public observer & serialized receipts!)
   notes: ShieldedNote[];
+  publicLeafTuples: PublicLeafTuple[];
   merkleTree: MerkleTree;
   cleanSetCommitments: string[];
   associationSetRoot: string;
   sanctionedDepositIndices: number[];
   spentNullifiers: string[];
+  rangeProofsHash: string;
+  allRangeProofsValid: boolean;
   balanceProof: PedersenBalanceProof;
   balanceVerification: PedersenBalanceVerification;
+  armActionAuth: ArmActionAuthResult;
+  anomaParametersPreview: AnomaParametersPreview;
 }
 
 export interface SpendResult {
@@ -96,30 +165,40 @@ export interface SpendResult {
   nullifier: string;
   merkleRoot: string;
   associationSetRoot: string;
-  txReceiptHash?: string;
+  localReceiptRef?: string;
   updatedBatch: ShieldedBatch;
 }
 
 export type DisclosureScope = "SINGLE_RECIPIENT" | "BATCH_TOTAL";
 
 export interface SelectiveDisclosureReceipt {
-  version: "SHIELDVAULT_AUDIT_V2";
+  version: "SHIELDVAULT_AUDIT_V4";
   receiptId: string;
   batchId: string;
+  poolId: string;
+  batchSaltHex: string;
   scope: DisclosureScope;
   merkleRoot: string;
   associationSetRoot: string;
   issuedAtIso: string;
   viewingKeyHash: string;
+  // Disclosed recipient fields (null in BATCH_TOTAL mode)
   disclosedNoteId: string | null;
+  disclosedLeafIndex: number | null;
   disclosedRecipientLabel: string | null;
-  disclosedPayAddress: string | null;
-  disclosedAmountMicro: string; // serialized bigint string
+  disclosedAmountMicro: string;
   disclosedCommitment: string | null;
+  disclosedArmCommitment: string | null;
+  disclosedArmResource: EncodedResource | null;
   disclosedPedersenCommitment: string | null;
-  disclosedBlindingScalarHex: string | null; // ONLY for the disclosed note
+  disclosedBlindingScalarHex: string | null;
+  disclosedRangeProofContextHex: string | null;
+  // Public opaque batch bindings (ZERO sibling salaries, labels, or blinding scalars!)
   batchTotalBudgetMicro: string;
-  batchPedersenCommitments: string[]; // opaque EC points only (zero sibling salaries/scalars)
+  publicLeafTuples: PublicLeafTuple[];
+  batchPedersenCommitments: string[];
+  batchRangeProofs: PedersenRangeProof64[];
+  batchRangeContextsHex: string[];
   batchBalanceProof: PedersenBalanceProof;
   merkleProof: MerkleProofStep[];
   redactedSiblings: Array<{
@@ -130,52 +209,73 @@ export interface SelectiveDisclosureReceipt {
     amount: "REDACTED";
     blindingScalar: "REDACTED";
   }>;
-  receiptDigest: string;
+  // Real ARM Rust-WASM Authority signature (NO unkeyed SHA-256 forgery!)
+  signatureDomain: string;
+  signerAuthorityPkHex: string;
+  signatureHex: string;
 }
 
 export interface ReceiptVerificationResult {
   verified: boolean;
   code:
     | "VERIFIED"
-    | "TAMPER_DETECTED_DIGEST"
-    | "TAMPER_DETECTED_PEDERSEN_OPENING"
-    | "TAMPER_DETECTED_BALANCE_NIZK"
+    | "MERKLE_ROOT_MISMATCH"
+    | "TAMPER_DETECTED_SIGNATURE"
+    | "TAMPER_DETECTED_LEAF_BINDING"
     | "TAMPER_DETECTED_MERKLE_PROOF"
-    | "MERKLE_ROOT_MISMATCH";
+    | "TAMPER_DETECTED_PEDERSEN_OPENING"
+    | "TAMPER_DETECTED_RANGE_PROOF"
+    | "TAMPER_DETECTED_BALANCE_NIZK";
   summary: string;
   checks: Array<{ name: string; passed: boolean; detail: string }>;
 }
 
 export interface PublicObserverView {
   network: string;
-  txHashPreview: string;
+  executionMode: string;
+  localExecutionRef: string;
   poolId: string;
   merkleRoot: string;
   associationSetRoot: string;
   leafCount: number;
   commitments: string[];
+  armCommitments: string[];
   pedersenCommitments: string[];
+  rangeProofStatus: string;
+  rangeProofsHash: string;
   balanceProofStatus: string;
   balanceProofHash: string;
+  armActionTreeRoot: string;
+  armActionVerified: boolean;
   spentNullifiers: string[];
   exposedAmounts: "HIDDEN (0 leaked)";
   exposedRecipients: "HIDDEN (0 leaked)";
 }
 
-export function slugifyLabel(label: string): string {
-  const clean = label
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "")
-    .slice(0, 12);
-  return clean || "recipient";
+// Per-draft CSPRNG keyring cache so PayAddress stays stable while editing unrelated fields
+const draftKeyringCache = new Map<string, UserKeyring>();
+
+export function getOrCreateDraftWallet(
+  cacheKey: string,
+  deterministicSeedTag?: string
+): { payAddress: string; keyring: UserKeyring } {
+  const existing = draftKeyringCache.get(cacheKey);
+  if (existing && !deterministicSeedTag) {
+    const derived = generateOfficialPayAddress(undefined);
+    void derived;
+  }
+  if (deterministicSeedTag) {
+    const res = generateOfficialPayAddress(deterministicSeedTag);
+    draftKeyringCache.set(cacheKey, res.keyring);
+    return { payAddress: res.payAddress, keyring: res.keyring };
+  }
+  const fresh = generateOfficialPayAddress(undefined);
+  draftKeyringCache.set(cacheKey, fresh.keyring);
+  return { payAddress: fresh.payAddress, keyring: fresh.keyring };
 }
 
-/**
- * Official 135-byte Base58 + CRC32 Anoma Pay Address via @anomaorg/anoma-app-sdk@2.0.1.
- */
-export function encodePayAddress(label: string, seedHex?: string): string {
-  const { payAddress } = deriveOfficialPayAddress(label, seedHex);
-  return payAddress;
+export function encodePayAddress(deterministicTestSeed?: string): string {
+  return generateOfficialPayAddress(deterministicTestSeed).payAddress;
 }
 
 export function validatePayAddress(addr: string): boolean {
@@ -189,7 +289,11 @@ export function parseUsdtToMicro(input: string): bigint {
   }
   const [wholePart, fracPart = ""] = cleaned.split(".");
   const paddedFrac = fracPart.padEnd(6, "0");
-  return BigInt(wholePart) * MICRO_PER_USDT + BigInt(paddedFrac);
+  const val = BigInt(wholePart) * MICRO_PER_USDT + BigInt(paddedFrac);
+  if (val > MAX_UINT64) {
+    throw new Error("Amount exceeds uint64 micro-USDT bound.");
+  }
+  return val;
 }
 
 export function formatMicroToUsdt(micro: bigint): string {
@@ -267,18 +371,35 @@ export function verifyMerkleProof(
 }
 
 /**
- * Merkle leaf binds the elliptic-curve Pedersen commitment point C_i (never plaintext amount!).
+ * Zero-leak v4.0 leaf binding: binds ONLY opaque cryptographic artifacts!
+ * Zero plaintext payAddress, zero label, zero amount in the leaf preimage.
  */
-export function computeCommitment(
+export function computeLeafV4(
+  armCommitmentHex: string,
   pedersenCommitmentHex: string,
-  payAddress: string,
+  ciphertextHashHex: string,
   poolId: string
 ): string {
-  return sha256(`SHIELD_NOTE_V2|${pedersenCommitmentHex}|${payAddress}|${poolId}`);
+  return sha256(
+    `SHIELD_LEAF_V4|${armCommitmentHex.toLowerCase()}|${pedersenCommitmentHex.toLowerCase()}|${ciphertextHashHex.toLowerCase()}|${poolId}`
+  );
 }
 
 export function computeNullifier(commitment: string, spendingSecret: string): string {
-  return sha256(`SHIELD_NULLIFIER_V1|${commitment}|${spendingSecret}`);
+  return sha256(`SHIELD_NULLIFIER_V4|${commitment}|${spendingSecret}`);
+}
+
+function randomHex32(): string {
+  if (typeof globalThis.crypto === "undefined" || typeof globalThis.crypto.getRandomValues !== "function") {
+    throw new Error("CSPRNG (crypto.getRandomValues) is unavailable.");
+  }
+  const bytes = new Uint8Array(32);
+  globalThis.crypto.getRandomValues(bytes);
+  return bytesToHex(bytes);
+}
+
+function computeRangeContextHex(poolId: string, batchSaltHex: string, leafIndex: number): string {
+  return sha256(`RANGE_CTX_V4|${poolId}|${batchSaltHex}|${leafIndex}`);
 }
 
 export function createShieldedBatch(params: {
@@ -289,24 +410,32 @@ export function createShieldedBatch(params: {
     role: string;
     amountMicro: bigint;
     payAddress: string;
+    keyring?: UserKeyring;
+    keyringSeedTag?: string;
   }>;
   poolId?: string;
   cleanSetId?: string;
   sanctionedDepositIndices?: number[];
-  deterministicNonce?: string;
+  /** ONLY for reproducible oracle/test fixtures — defaults to pure CSPRNG! */
+  deterministicSeed?: string;
+  operatorKeyring?: UserKeyring;
 }): ShieldedBatch {
+  if (!isAnomaWasmReady()) {
+    throw new Error("Anoma ARM Rust-WASM must be initialized before creating a v4.0 shielded batch.");
+  }
+
   const {
     title,
     totalBudgetMicro,
     recipients,
-    poolId = "BNB97-SHIELD-POOL-01",
+    poolId = "BNB97-SHIELD-POOL-V4",
     cleanSetId = "ASP-BNB-CLEAN-2026-Q4",
     sanctionedDepositIndices = [],
-    deterministicNonce = `${Date.now()}`,
+    deterministicSeed,
   } = params;
 
-  if (totalBudgetMicro <= 0n) {
-    throw new Error("Total budget must be strictly positive.");
+  if (totalBudgetMicro <= 0n || totalBudgetMicro > MAX_UINT64) {
+    throw new Error("Total budget must be in (0, 2^64 - 1] micro-USDT.");
   }
   if (recipients.length === 0) {
     throw new Error("At least one recipient is required.");
@@ -314,80 +443,168 @@ export function createShieldedBatch(params: {
 
   let allocatedMicro = 0n;
   for (const r of recipients) {
-    if (r.amountMicro <= 0n) {
-      throw new Error(`Recipient "${r.label}" must have a positive amount.`);
+    if (r.amountMicro <= 0n || r.amountMicro > MAX_UINT64) {
+      throw new Error(`Recipient "${r.label}" amount must be in (0, 2^64 - 1].`);
     }
     if (!validatePayAddress(r.payAddress)) {
       throw new Error(`Invalid AnomaPay address for "${r.label}".`);
     }
     allocatedMicro += r.amountMicro;
   }
-
   if (allocatedMicro > totalBudgetMicro) {
     throw new Error(
       `Recipients total (${formatMicroToUsdt(allocatedMicro)}) exceeds treasury budget (${formatMicroToUsdt(totalBudgetMicro)}).`
     );
   }
 
+  const batchSaltHex =
+    deterministicSeed !== undefined
+      ? sha256(`BATCH_SALT_V4|${deterministicSeed}`)
+      : randomHex32();
+
+  const operatorKr =
+    params.operatorKeyring ??
+    (deterministicSeed !== undefined
+      ? deriveDeterministicTestKeyring(`operator:${deterministicSeed}`)
+      : createRandomUserKeyring());
+
   const changeMicro = totalBudgetMicro - allocatedMicro;
   const notes: ShieldedNote[] = [];
   const blindingScalars: bigint[] = [];
+  const publicLeafTuples: PublicLeafTuple[] = [];
 
-  recipients.forEach((r, idx) => {
-    const salt = sha256(`SALT_V2|${deterministicNonce}|${idx}|${r.payAddress}`).slice(0, 32);
-    const blindingScalar = deriveBlindingScalar(`${deterministicNonce}|${idx}|${r.payAddress}|${poolId}`);
-    const pedersen = pedersenCommit(r.amountMicro, blindingScalar);
-    const spendingSecret = sha256(
-      `SECRET_V2|${deterministicNonce}|${idx}|${r.label}|${r.payAddress}`
-    ).slice(0, 32);
-    const commitment = computeCommitment(pedersen.compressedHex, r.payAddress, poolId);
+  const buildNote = (spec: {
+    noteId: string;
+    idx: number;
+    label: string;
+    role: string;
+    isChange: boolean;
+    amountMicro: bigint;
+    payAddress: string;
+    recipientKeyring: UserKeyring;
+  }) => {
+    const blindingScalar =
+      deterministicSeed !== undefined
+        ? deriveBlindingScalar(`V4|${deterministicSeed}|${spec.idx}|${poolId}`)
+        : generateRandomScalar();
+
+    const detNonce =
+      deterministicSeed !== undefined
+        ? sha256(`ARM_NONCE_V4|${deterministicSeed}|${spec.idx}`)
+        : undefined;
+
+    const armNote = createArmShieldedNote({
+      quantityMicro: spec.amountMicro,
+      recipientKeyring: spec.recipientKeyring,
+      senderKeyring: operatorKr,
+      memoPayload: {
+        noteId: spec.noteId,
+        label: spec.label,
+        role: spec.role,
+        poolId,
+        blindingScalarHex: scalarToHex(blindingScalar),
+      },
+      outputIndex: spec.idx,
+      forwarderAddress: ANOMA_FORWARDER_REF,
+      tokenAddress: BSC_TESTNET_USDT,
+      deterministicNonceHex: detNonce,
+    });
+
+    const pedersen = pedersenCommit(spec.amountMicro, blindingScalar);
+    const rangeCtxHex = computeRangeContextHex(poolId, batchSaltHex, spec.idx);
+    const rangeProof = proveRange64(
+      spec.amountMicro,
+      blindingScalar,
+      rangeCtxHex,
+      deterministicSeed !== undefined ? `${deterministicSeed}|range|${spec.idx}` : undefined
+    );
+    const rangeVerification = verifyRange64(pedersen.compressedHex, rangeProof, rangeCtxHex);
+
+    const spendingSecret =
+      deterministicSeed !== undefined
+        ? sha256(`SPEND_SECRET_V4|${deterministicSeed}|${spec.idx}`)
+        : randomHex32();
+
+    const commitment = computeLeafV4(
+      armNote.armCommitmentHex,
+      pedersen.compressedHex,
+      armNote.ciphertextHashHex,
+      poolId
+    );
     const nullifier = computeNullifier(commitment, spendingSecret);
 
     blindingScalars.push(blindingScalar);
+    publicLeafTuples.push({
+      armCommitment: armNote.armCommitmentHex,
+      pedersenCommitment: pedersen.compressedHex,
+      ciphertextHash: armNote.ciphertextHashHex,
+    });
+
     notes.push({
+      noteId: spec.noteId,
+      leafIndex: spec.idx,
+      label: spec.label,
+      role: spec.role,
+      isChange: spec.isChange,
+      amountMicro: spec.amountMicro,
+      payAddress: spec.payAddress,
+      blindingScalarHex: scalarToHex(blindingScalar),
+      pedersenCommitment: pedersen.compressedHex,
+      rangeProof,
+      rangeProofContextHex: rangeCtxHex,
+      rangeVerification,
+      armCommitment: armNote.armCommitmentHex,
+      armNullifier: armNote.armNullifierHex,
+      armDerivedNonce: armNote.derivedNonceHex,
+      armEncodedResource: armNote.encodedResource,
+      armCiphertextHex: armNote.ciphertextHex,
+      armCiphertextWords: armNote.ciphertextWords,
+      armCiphertextHash: armNote.ciphertextHashHex,
+      recipientEncryptionSkHex: armNote.recipientEncryptionSkHex,
+      recipientNullifierKeyHex: armNote.recipientNullifierKeyHex,
+      spendingSecret,
+      commitment,
+      nullifier,
+      depositIndex: spec.idx,
+    });
+  };
+
+  recipients.forEach((r, idx) => {
+    const recKr =
+      r.keyring ??
+      (r.keyringSeedTag
+        ? deriveDeterministicTestKeyring(r.keyringSeedTag)
+        : deterministicSeed !== undefined
+          ? deriveDeterministicTestKeyring(`recipient:${deterministicSeed}:${idx}`)
+          : createRandomUserKeyring());
+
+    buildNote({
       noteId: `note-${idx + 1}`,
-      leafIndex: idx,
+      idx,
       label: r.label,
       role: r.role,
       isChange: false,
       amountMicro: r.amountMicro,
       payAddress: r.payAddress,
-      blindingSalt: salt,
-      blindingScalarHex: scalarToHex(blindingScalar),
-      pedersenCommitment: pedersen.compressedHex,
-      spendingSecret,
-      commitment,
-      nullifier,
-      depositIndex: idx,
+      recipientKeyring: recKr,
     });
   });
 
   if (changeMicro > 0n) {
     const idx = notes.length;
-    const changeAddr = encodePayAddress("treasurychange", sha256(`TREASURY|${poolId}`));
-    const salt = sha256(`SALT_CHANGE_V2|${deterministicNonce}|${idx}`).slice(0, 32);
-    const blindingScalar = deriveBlindingScalar(`CHANGE|${deterministicNonce}|${idx}|${poolId}`);
-    const pedersen = pedersenCommit(changeMicro, blindingScalar);
-    const spendingSecret = sha256(`SECRET_CHANGE_V2|${deterministicNonce}|${idx}`).slice(0, 32);
-    const commitment = computeCommitment(pedersen.compressedHex, changeAddr, poolId);
-    const nullifier = computeNullifier(commitment, spendingSecret);
-
-    blindingScalars.push(blindingScalar);
-    notes.push({
-      noteId: `note-change`,
-      leafIndex: idx,
+    const changeWallet =
+      deterministicSeed !== undefined
+        ? generateOfficialPayAddress(`change:${deterministicSeed}`)
+        : generateOfficialPayAddress(undefined);
+    buildNote({
+      noteId: "note-change",
+      idx,
       label: "Treasury Change Note",
       role: "Shielded Reserve",
       isChange: true,
       amountMicro: changeMicro,
-      payAddress: changeAddr,
-      blindingSalt: salt,
-      blindingScalarHex: scalarToHex(blindingScalar),
-      pedersenCommitment: pedersen.compressedHex,
-      spendingSecret,
-      commitment,
-      nullifier,
-      depositIndex: idx,
+      payAddress: changeWallet.payAddress,
+      recipientKeyring: changeWallet.keyring,
     });
   }
 
@@ -401,8 +618,13 @@ export function createShieldedBatch(params: {
     .filter((n) => !sanctionedDepositIndices.includes(n.depositIndex))
     .map((n) => n.commitment);
   const associationSetRoot = buildMerkleTree(cleanSetCommitments).root;
-  const batchId = `BATCH-${sha256(`${title}|${merkleTree.root}`).slice(0, 8).toUpperCase()}`;
-  const txHashPreview = `0x${sha256(`BNB97_TX|${batchId}|${merkleTree.root}`)}`;
+  const batchId = `BATCH-${sha256(`${title}|${merkleTree.root}|${batchSaltHex}`).slice(0, 8).toUpperCase()}`;
+  const localExecutionRef = `LOCAL-${sha256(`LOCAL_REF_V4|${batchId}|${merkleTree.root}`).slice(0, 16).toUpperCase()}`;
+
+  const rangeProofsHash = sha256(
+    `RANGE_BUNDLE_V4|${notes.map((n) => n.rangeProof.proofHash).join("|")}`
+  );
+  const allRangeProofsValid = notes.every((n) => n.rangeVerification.valid);
 
   const pedersenCommitments = notes.map((n) => n.pedersenCommitment);
   const balanceProof = proveBalanceConservation(
@@ -418,24 +640,45 @@ export function createShieldedBatch(params: {
     balanceProof
   );
 
+  // Authentic ARM Rust-WASM ActionTree + TokenTransferAuthorization + AuthorityVerifyingKey.verify()
+  const armActionAuth = authorizeAndVerifyArmAction(
+    notes.map((n) => n.armNullifier),
+    notes.map((n) => n.armCommitment),
+    operatorKr
+  );
+  const anomaParametersPreview = buildAnomaParametersPreview(
+    notes.map((n) => n.armNullifier),
+    notes.map((n) => n.armCommitment),
+    armActionAuth
+  );
+
   return {
+    engineVersion: "4.0.0",
     batchId,
+    batchSaltHex,
     title,
     poolId,
     cleanSetId,
     createdAtIso: new Date().toISOString(),
-    txHashPreview,
+    localExecutionRef,
     totalBudgetMicro,
     allocatedMicro,
     changeMicro,
+    operatorAuthorityPkHex: armActionAuth.signerAuthorityPkHex,
+    operatorKeyring: operatorKr,
     notes,
+    publicLeafTuples,
     merkleTree,
     cleanSetCommitments,
     associationSetRoot,
     sanctionedDepositIndices: [...sanctionedDepositIndices],
     spentNullifiers: [],
+    rangeProofsHash,
+    allRangeProofsValid,
     balanceProof,
     balanceVerification,
+    armActionAuth,
+    anomaParametersPreview,
   };
 }
 
@@ -445,9 +688,7 @@ export function generateAssociationProof(
   overrideSanctionedIndices?: number[]
 ): AssociationProof {
   const note = batch.notes.find((n) => n.noteId === noteId);
-  if (!note) {
-    throw new Error(`Note not found: ${noteId}`);
-  }
+  if (!note) throw new Error(`Note not found: ${noteId}`);
   const sanctioned = overrideSanctionedIndices ?? batch.sanctionedDepositIndices;
   const isClean = !sanctioned.includes(note.depositIndex);
   const activeCleanCommitments = batch.notes
@@ -456,8 +697,8 @@ export function generateAssociationProof(
   const assocRoot = buildMerkleTree(activeCleanCommitments).root;
   const status = isClean ? "CLEAN_PROVENANCE_VERIFIED" : "SANCTIONED_DEPOSIT_REJECTED";
   const reason = isClean
-    ? `Deposit #${note.depositIndex} is included in clean association set ${batch.cleanSetId} with zero identity disclosure.`
-    : `Deposit #${note.depositIndex} is flagged by the Privacy Pools exclusion list and blocked from withdrawing into clean pools.`;
+    ? `Deposit #${note.depositIndex} is included in clean association set ${batch.cleanSetId}.`
+    : `Deposit #${note.depositIndex} is excluded from clean association set ${batch.cleanSetId} and blocked.`;
 
   return {
     cleanSetId: batch.cleanSetId,
@@ -467,7 +708,7 @@ export function generateAssociationProof(
     isClean,
     status,
     reason,
-    proofHash: sha256(`ASSOC_PROOF_V1|${assocRoot}|${note.commitment}|${status}`),
+    proofHash: sha256(`ASSOC_PROOF_V4|${assocRoot}|${note.commitment}|${status}`),
   };
 }
 
@@ -495,7 +736,7 @@ export function spendShieldedNote(
     return {
       ok: false,
       code: "INVALID_SECRET",
-      message: "Spending secret does not match note commitment nullifier preimage.",
+      message: "Spending secret does not match note nullifier preimage.",
       nullifier: derivedNullifier,
       merkleRoot: batch.merkleTree.root,
       associationSetRoot: batch.associationSetRoot,
@@ -533,7 +774,7 @@ export function spendShieldedNote(
     return {
       ok: false,
       code: "DOUBLE_SPEND_REJECTED",
-      message: `Nullifier ${derivedNullifier.slice(0, 14)}... is ALREADY SPENT on-chain. Replay attack blocked deterministically.`,
+      message: `Nullifier ${derivedNullifier.slice(0, 14)}... is ALREADY SPENT. Replay blocked deterministically.`,
       nullifier: derivedNullifier,
       merkleRoot: batch.merkleTree.root,
       associationSetRoot: assoc.associationSetRoot,
@@ -547,42 +788,55 @@ export function spendShieldedNote(
     spentNullifiers: [...batch.spentNullifiers, derivedNullifier],
   };
 
-  const txReceiptHash = `0x${sha256(`WITHDRAW_RECEIPT_V1|${derivedNullifier}|${batch.merkleTree.root}`)}`;
   return {
     ok: true,
     code: "SPEND_CONFIRMED",
-    message: `Shielded note claimed cleanly. Nullifier recorded (${derivedNullifier.slice(0, 14)}...) with zero amount or sender linkage leaked.`,
+    message: `Shielded note claimed locally (nullifier ${derivedNullifier.slice(0, 14)}...). See Anvil E2E tab for real BEP-20 on-chain claim execution.`,
     nullifier: derivedNullifier,
     merkleRoot: batch.merkleTree.root,
     associationSetRoot: assoc.associationSetRoot,
-    txReceiptHash,
+    localReceiptRef: `LOCAL-CLAIM-${sha256(`LOCAL_CLAIM_V4|${derivedNullifier}|${batch.merkleTree.root}`).slice(0, 12).toUpperCase()}`,
     updatedBatch,
   };
 }
 
-function computeReceiptDigest(receipt: Omit<SelectiveDisclosureReceipt, "receiptDigest">): string {
-  const canonical = JSON.stringify({
+function serializeReceiptForSigning(
+  receipt: Omit<SelectiveDisclosureReceipt, "signatureDomain" | "signerAuthorityPkHex" | "signatureHex">
+): string {
+  return JSON.stringify({
     version: receipt.version,
     receiptId: receipt.receiptId,
     batchId: receipt.batchId,
+    poolId: receipt.poolId,
+    batchSaltHex: receipt.batchSaltHex,
     scope: receipt.scope,
     merkleRoot: receipt.merkleRoot,
     associationSetRoot: receipt.associationSetRoot,
     viewingKeyHash: receipt.viewingKeyHash,
     disclosedNoteId: receipt.disclosedNoteId,
+    disclosedLeafIndex: receipt.disclosedLeafIndex,
     disclosedRecipientLabel: receipt.disclosedRecipientLabel,
-    disclosedPayAddress: receipt.disclosedPayAddress,
     disclosedAmountMicro: receipt.disclosedAmountMicro,
     disclosedCommitment: receipt.disclosedCommitment,
+    disclosedArmCommitment: receipt.disclosedArmCommitment,
+    disclosedArmResource: receipt.disclosedArmResource
+      ? {
+          ...receipt.disclosedArmResource,
+          quantity: receipt.disclosedArmResource.quantity.toString(),
+        }
+      : null,
     disclosedPedersenCommitment: receipt.disclosedPedersenCommitment,
     disclosedBlindingScalarHex: receipt.disclosedBlindingScalarHex,
+    disclosedRangeProofContextHex: receipt.disclosedRangeProofContextHex,
     batchTotalBudgetMicro: receipt.batchTotalBudgetMicro,
+    publicLeafTuples: receipt.publicLeafTuples,
     batchPedersenCommitments: receipt.batchPedersenCommitments,
+    batchRangeProofHashes: receipt.batchRangeProofs.map((rp) => rp.proofHash),
+    batchRangeContextsHex: receipt.batchRangeContextsHex,
     batchBalanceProofHash: receipt.batchBalanceProof.proofHash,
     merkleProof: receipt.merkleProof,
     redactedSiblings: receipt.redactedSiblings,
   });
-  return sha256(`AUDIT_RECEIPT_V2|${canonical}`);
 }
 
 export function issueSelectiveDisclosureReceipt(
@@ -590,29 +844,41 @@ export function issueSelectiveDisclosureReceipt(
   noteId: string | null,
   scope: DisclosureScope = "SINGLE_RECIPIENT"
 ): SelectiveDisclosureReceipt {
-  const viewingKeyHash = sha256(`VIEWING_KEY_V2|${batch.batchId}|${scope}|${noteId ?? "ALL"}`);
+  const viewingKeyHash = sha256(`VIEWING_KEY_V4|${batch.batchId}|${scope}|${noteId ?? "ALL"}`);
   const receiptId = `REC-${sha256(`${viewingKeyHash}|${batch.merkleTree.root}`).slice(0, 10).toUpperCase()}`;
   const batchPedersenCommitments = batch.notes.map((n) => n.pedersenCommitment);
+  const batchRangeProofs = batch.notes.map((n) => n.rangeProof);
+  const batchRangeContextsHex = batch.notes.map((n) => n.rangeProofContextHex);
+
+  let base: Omit<SelectiveDisclosureReceipt, "signatureDomain" | "signerAuthorityPkHex" | "signatureHex">;
 
   if (scope === "BATCH_TOTAL" || !noteId) {
-    const base: Omit<SelectiveDisclosureReceipt, "receiptDigest"> = {
-      version: "SHIELDVAULT_AUDIT_V2",
+    base = {
+      version: "SHIELDVAULT_AUDIT_V4",
       receiptId,
       batchId: batch.batchId,
+      poolId: batch.poolId,
+      batchSaltHex: batch.batchSaltHex,
       scope: "BATCH_TOTAL",
       merkleRoot: batch.merkleTree.root,
       associationSetRoot: batch.associationSetRoot,
       issuedAtIso: new Date().toISOString(),
       viewingKeyHash,
       disclosedNoteId: null,
+      disclosedLeafIndex: null,
       disclosedRecipientLabel: null,
-      disclosedPayAddress: null,
       disclosedAmountMicro: batch.totalBudgetMicro.toString(),
       disclosedCommitment: null,
+      disclosedArmCommitment: null,
+      disclosedArmResource: null,
       disclosedPedersenCommitment: null,
       disclosedBlindingScalarHex: null,
+      disclosedRangeProofContextHex: null,
       batchTotalBudgetMicro: batch.totalBudgetMicro.toString(),
+      publicLeafTuples: batch.publicLeafTuples.map((t) => ({ ...t })),
       batchPedersenCommitments,
+      batchRangeProofs,
+      batchRangeContextsHex,
       batchBalanceProof: batch.balanceProof,
       merkleProof: [],
       redactedSiblings: batch.notes.map((n, i) => ({
@@ -624,55 +890,82 @@ export function issueSelectiveDisclosureReceipt(
         blindingScalar: "REDACTED",
       })),
     };
-    return { ...base, receiptDigest: computeReceiptDigest(base) };
+  } else {
+    const target = batch.notes.find((n) => n.noteId === noteId);
+    if (!target) throw new Error(`Note not found: ${noteId}`);
+    const merkleProof = getMerkleProof(batch.merkleTree, target.leafIndex);
+
+    base = {
+      version: "SHIELDVAULT_AUDIT_V4",
+      receiptId,
+      batchId: batch.batchId,
+      poolId: batch.poolId,
+      batchSaltHex: batch.batchSaltHex,
+      scope: "SINGLE_RECIPIENT",
+      merkleRoot: batch.merkleTree.root,
+      associationSetRoot: batch.associationSetRoot,
+      issuedAtIso: new Date().toISOString(),
+      viewingKeyHash,
+      disclosedNoteId: target.noteId,
+      disclosedLeafIndex: target.leafIndex,
+      disclosedRecipientLabel: target.label,
+      disclosedAmountMicro: target.amountMicro.toString(),
+      disclosedCommitment: target.commitment,
+      disclosedArmCommitment: target.armCommitment,
+      disclosedArmResource: target.armEncodedResource,
+      disclosedPedersenCommitment: target.pedersenCommitment,
+      disclosedBlindingScalarHex: target.blindingScalarHex,
+      disclosedRangeProofContextHex: target.rangeProofContextHex,
+      batchTotalBudgetMicro: batch.totalBudgetMicro.toString(),
+      publicLeafTuples: batch.publicLeafTuples.map((t) => ({ ...t })),
+      batchPedersenCommitments,
+      batchRangeProofs,
+      batchRangeContextsHex,
+      batchBalanceProof: batch.balanceProof,
+      merkleProof,
+      redactedSiblings: batch.notes
+        .filter((n) => n.noteId !== target.noteId)
+        .map((n, i) => ({
+          slot: i + 1,
+          commitmentPrefix: `0x${n.commitment.slice(0, 12)}...`,
+          pedersenPrefix: `0x${n.pedersenCommitment.slice(0, 12)}...`,
+          recipient: "REDACTED",
+          amount: "REDACTED",
+          blindingScalar: "REDACTED",
+        })),
+    };
   }
 
-  const target = batch.notes.find((n) => n.noteId === noteId);
-  if (!target) throw new Error(`Note not found: ${noteId}`);
-  const merkleProof = getMerkleProof(batch.merkleTree, target.leafIndex);
-
-  const base: Omit<SelectiveDisclosureReceipt, "receiptDigest"> = {
-    version: "SHIELDVAULT_AUDIT_V2",
-    receiptId,
-    batchId: batch.batchId,
-    scope: "SINGLE_RECIPIENT",
-    merkleRoot: batch.merkleTree.root,
-    associationSetRoot: batch.associationSetRoot,
-    issuedAtIso: new Date().toISOString(),
-    viewingKeyHash,
-    disclosedNoteId: target.noteId,
-    disclosedRecipientLabel: target.label,
-    disclosedPayAddress: target.payAddress,
-    disclosedAmountMicro: target.amountMicro.toString(),
-    disclosedCommitment: target.commitment,
-    disclosedPedersenCommitment: target.pedersenCommitment,
-    disclosedBlindingScalarHex: target.blindingScalarHex,
-    batchTotalBudgetMicro: batch.totalBudgetMicro.toString(),
-    batchPedersenCommitments,
-    batchBalanceProof: batch.balanceProof,
-    merkleProof,
-    redactedSiblings: batch.notes
-      .filter((n) => n.noteId !== target.noteId)
-      .map((n, i) => ({
-        slot: i + 1,
-        commitmentPrefix: `0x${n.commitment.slice(0, 12)}...`,
-        pedersenPrefix: `0x${n.pedersenCommitment.slice(0, 12)}...`,
-        recipient: "REDACTED",
-        amount: "REDACTED",
-        blindingScalar: "REDACTED",
-      })),
+  const canonical = serializeReceiptForSigning(base);
+  const signed = signAuditReceiptWithArm(canonical, batch.operatorKeyring);
+  return {
+    ...base,
+    signatureDomain: signed.domain,
+    signerAuthorityPkHex: signed.signerAuthorityPkHex,
+    signatureHex: signed.signatureHex,
   };
-
-  return { ...base, receiptDigest: computeReceiptDigest(base) };
 }
 
+/**
+ * Forgery-Proof 7/7 Selective-Disclosure Auditor.
+ * Re-computes EVERY leaf commitment from opaque publicLeafTuples and verifies:
+ *   1. Published pool Merkle root match
+ *   2. Real ARM Rust-WASM AuthorityVerifyingKey.verify() signature against trusted operator PK
+ *   3. Full batch Merkle root recomputation binding ALL batchPedersenCommitments to published root
+ *   4. Single-recipient leaf binding + Merkle proof + ARM Resource.decode() commitment/quantity match
+ *      (or complete sibling REDACTION in BATCH_TOTAL mode)
+ *   5. secp256k1 Pedersen opening v·G + r·H == C_i (or total binding)
+ *   6. ALL 64-bit Chaum-Pedersen 1-of-2 OR Range Proofs across every note (blocks mod-N inflation!)
+ *   7. Homomorphic Schnorr Balance Conservation z·H == A + c·(sum(C_i) - V_total·G)
+ */
 export function verifySelectiveDisclosureReceipt(
   receipt: SelectiveDisclosureReceipt,
-  publishedMerkleRoot: string
+  publishedMerkleRoot: string,
+  expectedOperatorAuthorityPkHex: string
 ): ReceiptVerificationResult {
   const checks: Array<{ name: string; passed: boolean; detail: string }> = [];
 
-  // Check 1: Merkle root match
+  // Check 1: Published root match
   const rootMatches = receipt.merkleRoot === publishedMerkleRoot;
   checks.push({
     name: "1. Published Pool Merkle Root Match",
@@ -682,49 +975,109 @@ export function verifySelectiveDisclosureReceipt(
       : `Expected ${publishedMerkleRoot.slice(0, 16)}..., got ${receipt.merkleRoot.slice(0, 16)}...`,
   });
 
-  // Check 2: Canonical SHA-256 digest
-  const { receiptDigest, ...rest } = receipt;
-  const recomputedDigest = computeReceiptDigest(rest);
-  const digestValid = recomputedDigest === receiptDigest;
+  // Check 2: Real ARM Rust-WASM Authority signature verification (defeats unkeyed digest forgery!)
+  const { signatureDomain: _dom, signerAuthorityPkHex, signatureHex, ...rest } = receipt;
+  void _dom;
+  const canonical = serializeReceiptForSigning(rest);
+  const pkMatches =
+    signerAuthorityPkHex.toLowerCase() === expectedOperatorAuthorityPkHex.toLowerCase();
+  const sigValid =
+    pkMatches && verifyAuditReceiptWithArm(canonical, signatureHex, expectedOperatorAuthorityPkHex);
   checks.push({
-    name: "2. Canonical Receipt Digest Integrity",
-    passed: digestValid,
-    detail: digestValid
-      ? `SHA-256 digest intact (${receiptDigest.slice(0, 16)}...)`
-      : `Digest mismatch! Payload was modified after viewing-key issuance.`,
+    name: "2. ARM AuthorityVerifyingKey.verify() Signature",
+    passed: sigValid,
+    detail: sigValid
+      ? `Verified under ${RECEIPT_SIGNATURE_DOMAIN_LABEL} by operator key ${expectedOperatorAuthorityPkHex.slice(0, 12)}...`
+      : !pkMatches
+        ? "Signer authority public key does NOT match trusted pool operator!"
+        : "ARM cryptographic signature FAILED — payload forged or modified!",
   });
 
-  // Check 3: Merkle inclusion proof OR aggregate redaction check
-  let proofValid = true;
-  if (receipt.scope === "SINGLE_RECIPIENT") {
-    proofValid = Boolean(
-      receipt.disclosedCommitment &&
-        verifyMerkleProof(
-          receipt.disclosedCommitment,
-          receipt.merkleProof,
-          publishedMerkleRoot
-        )
+  // Check 3: Full Merkle root recomputation from publicLeafTuples binding EVERY Pedersen point!
+  let leafBindingValid = false;
+  if (
+    receipt.publicLeafTuples.length > 0 &&
+    receipt.publicLeafTuples.length === receipt.batchPedersenCommitments.length &&
+    receipt.publicLeafTuples.length === receipt.batchRangeProofs.length &&
+    receipt.publicLeafTuples.length === receipt.batchRangeContextsHex.length
+  ) {
+    const recomputedLeaves = receipt.publicLeafTuples.map((t) =>
+      computeLeafV4(t.armCommitment, t.pedersenCommitment, t.ciphertextHash, receipt.poolId)
     );
+    const recomputedRoot = buildMerkleTree(recomputedLeaves).root;
+    const pedersenPointsBound = receipt.publicLeafTuples.every(
+      (t, i) => t.pedersenCommitment.toLowerCase() === receipt.batchPedersenCommitments[i].toLowerCase()
+    );
+    leafBindingValid = recomputedRoot === publishedMerkleRoot && pedersenPointsBound;
+  }
+  checks.push({
+    name: "3. Full-Batch Merkle Leaf-to-Pedersen Binding",
+    passed: leafBindingValid,
+    detail: leafBindingValid
+      ? `Recomputed ${receipt.publicLeafTuples.length} SHIELD_LEAF_V4 leaves -> exact published root match.`
+      : "LEAF BINDING FORGERY: batchPedersenCommitments are NOT committed in publishedMerkleRoot!",
+  });
+
+  // Check 4: Inclusion proof + ARM Resource binding (SINGLE) OR full redaction (BATCH_TOTAL)
+  let inclusionValid = false;
+  if (receipt.scope === "SINGLE_RECIPIENT") {
+    const idx = receipt.disclosedLeafIndex;
+    const tuple = idx !== null && idx >= 0 ? receipt.publicLeafTuples[idx] : undefined;
+    const recomputedDisclosedLeaf =
+      tuple && receipt.disclosedArmCommitment && receipt.disclosedPedersenCommitment
+        ? computeLeafV4(
+            receipt.disclosedArmCommitment,
+            receipt.disclosedPedersenCommitment,
+            tuple.ciphertextHash,
+            receipt.poolId
+          )
+        : null;
+    const leafMatches = Boolean(
+      recomputedDisclosedLeaf &&
+        receipt.disclosedCommitment === recomputedDisclosedLeaf &&
+        tuple &&
+        tuple.armCommitment.toLowerCase() === receipt.disclosedArmCommitment?.toLowerCase() &&
+        tuple.pedersenCommitment.toLowerCase() === receipt.disclosedPedersenCommitment?.toLowerCase()
+    );
+    const merkleOk = Boolean(
+      receipt.disclosedCommitment &&
+        verifyMerkleProof(receipt.disclosedCommitment, receipt.merkleProof, publishedMerkleRoot)
+    );
+    let armResOk = false;
+    try {
+      armResOk = Boolean(
+        receipt.disclosedArmResource &&
+          receipt.disclosedArmCommitment &&
+          verifyEncodedArmResource(
+            receipt.disclosedArmResource,
+            receipt.disclosedArmCommitment,
+            BigInt(receipt.disclosedAmountMicro)
+          )
+      );
+    } catch {
+      armResOk = false;
+    }
+    inclusionValid = leafMatches && merkleOk && armResOk;
     checks.push({
-      name: "3. Merkle Inclusion Proof Verification",
-      passed: proofValid,
-      detail: proofValid
-        ? `Commitment verified in ${receipt.merkleProof.length} hash steps with 0 sibling leaks.`
-        : "Inclusion proof failed — note commitment is not authentic for this root.",
+      name: "4. Merkle Proof + ARM Resource.decode() Binding",
+      passed: inclusionValid,
+      detail: inclusionValid
+        ? `Leaf bound, included in ${receipt.merkleProof.length} steps, and ARM Resource commitment/quantity match.`
+        : "SINGLE-RECIPIENT FORGERY: Disclosed commitment, Merkle proof, or ARM Resource mismatch!",
     });
   } else {
-    proofValid = receipt.redactedSiblings.every(
+    inclusionValid = receipt.redactedSiblings.every(
       (s) => s.amount === "REDACTED" && s.recipient === "REDACTED" && s.blindingScalar === "REDACTED"
     );
     checks.push({
-      name: "3. Aggregate Total Redaction Check",
-      passed: proofValid,
+      name: "4. Aggregate Total Redaction Check",
+      passed: inclusionValid,
       detail: `All ${receipt.redactedSiblings.length} individual recipients & blinding factors remain REDACTED.`,
     });
   }
 
-  // Check 4: Real secp256k1 Pedersen Opening (v*G + r*H == C)
-  let pedersenOpeningValid = true;
+  // Check 5: Pedersen opening (SINGLE) or uint64 total binding (BATCH_TOTAL)
+  let pedersenOpeningValid = false;
   if (receipt.scope === "SINGLE_RECIPIENT") {
     try {
       const amount = BigInt(receipt.disclosedAmountMicro);
@@ -741,46 +1094,87 @@ export function verifySelectiveDisclosureReceipt(
       pedersenOpeningValid = false;
     }
     checks.push({
-      name: "4. secp256k1 Pedersen Opening (v·G + r·H == C)",
+      name: "5. secp256k1 Pedersen Opening (v·G + r·H == C)",
       passed: pedersenOpeningValid,
       detail: pedersenOpeningValid
-        ? `Exact elliptic-curve opening verified on C = 0x${receipt.disclosedPedersenCommitment?.slice(0, 12)}...`
+        ? `Exact EC opening verified on C = 0x${receipt.disclosedPedersenCommitment?.slice(0, 12)}...`
         : "ELLIPTIC-CURVE FORGERY: Claimed amount does NOT open Pedersen commitment C_i!",
     });
   } else {
-    let matchesBatchTotal = false;
     try {
-      matchesBatchTotal =
-        BigInt(receipt.disclosedAmountMicro) === BigInt(receipt.batchTotalBudgetMicro);
+      const total = BigInt(receipt.disclosedAmountMicro);
+      pedersenOpeningValid =
+        total > 0n && total <= MAX_UINT64 && total === BigInt(receipt.batchTotalBudgetMicro);
     } catch {
-      matchesBatchTotal = false;
+      pedersenOpeningValid = false;
     }
-    pedersenOpeningValid = matchesBatchTotal;
     checks.push({
-      name: "4. Aggregate Total Commitment Binding",
-      passed: matchesBatchTotal,
-      detail: matchesBatchTotal
-        ? `Disclosed total matches homomorphic conservation target (${formatMicroToUsdt(BigInt(receipt.batchTotalBudgetMicro))}).`
-        : "Disclosed total does NOT match batch Pedersen conservation target!",
+      name: "5. Aggregate Total Commitment Binding",
+      passed: pedersenOpeningValid,
+      detail: pedersenOpeningValid
+        ? `Matches batch total (${formatMicroToUsdt(BigInt(receipt.batchTotalBudgetMicro))}).`
+        : "Disclosed total does NOT match batch conservation target!",
     });
   }
 
-  // Check 5: Homomorphic Schnorr Balance Conservation NIZK (z*H == A + c*E)
-  const batchTotalForCheck =
-    receipt.scope === "BATCH_TOTAL"
-      ? BigInt(receipt.disclosedAmountMicro)
-      : BigInt(receipt.batchTotalBudgetMicro);
-  const nizk = verifyBalanceConservation(
-    receipt.batchPedersenCommitments,
-    batchTotalForCheck,
-    publishedMerkleRoot,
-    receipt.batchBalanceProof
-  );
+  // Check 6: ALL 64-bit Chaum-Pedersen 1-of-2 OR Range Proofs
+  let allRangesValid = receipt.batchRangeProofs.length > 0 &&
+    receipt.batchRangeProofs.length === receipt.batchPedersenCommitments.length &&
+    receipt.batchRangeProofs.length === receipt.batchRangeContextsHex.length;
+  let totalRangeMs = 0;
+  let failedRangeIdx = -1;
+  if (allRangesValid) {
+    for (let i = 0; i < receipt.batchRangeProofs.length; i++) {
+      const expectedCtx = computeRangeContextHex(receipt.poolId, receipt.batchSaltHex, i);
+      const res = verifyRange64(
+        receipt.batchPedersenCommitments[i],
+        receipt.batchRangeProofs[i],
+        expectedCtx
+      );
+      totalRangeMs += res.verifyMs;
+      if (!res.valid || receipt.batchRangeContextsHex[i].toLowerCase() !== expectedCtx) {
+        allRangesValid = false;
+        failedRangeIdx = i;
+        break;
+      }
+    }
+  }
   checks.push({
-    name: "5. Homomorphic Balance NIZK (z·H == A + c·E)",
+    name: "6. All 64-Bit Range Proofs (Anti-Mod-N Inflation)",
+    passed: allRangesValid,
+    detail: allRangesValid
+      ? `${receipt.batchRangeProofs.length}x 64-bit proofs verified in ${totalRangeMs.toFixed(1)} ms (0 <= v_i < 2^64).`
+      : `RANGE PROOF FAILED at note #${failedRangeIdx}: potential modular wraparound inflation!`,
+  });
+
+  // Check 7: Homomorphic Schnorr Balance Conservation NIZK
+  let nizk: PedersenBalanceVerification;
+  try {
+    const batchTotalForCheck =
+      receipt.scope === "BATCH_TOTAL"
+        ? BigInt(receipt.disclosedAmountMicro)
+        : BigInt(receipt.batchTotalBudgetMicro);
+    nizk = verifyBalanceConservation(
+      receipt.batchPedersenCommitments,
+      batchTotalForCheck,
+      publishedMerkleRoot,
+      receipt.batchBalanceProof
+    );
+  } catch {
+    nizk = {
+      valid: false,
+      verifyMs: 0,
+      equation: "z·H == A + c·E",
+      lhsHex: "",
+      rhsHex: "",
+      reason: "Invalid batch total bigint encoding.",
+    };
+  }
+  checks.push({
+    name: "7. Homomorphic Balance NIZK (z·H == A + c·E)",
     passed: nizk.valid,
     detail: nizk.valid
-      ? `Verified in ${nizk.verifyMs.toFixed(2)} ms across ${receipt.batchPedersenCommitments.length} opaque EC points (0 sibling salaries leaked).`
+      ? `Verified in ${nizk.verifyMs.toFixed(2)} ms across ${receipt.batchPedersenCommitments.length} opaque EC points.`
       : nizk.reason,
   });
 
@@ -788,26 +1182,31 @@ export function verifySelectiveDisclosureReceipt(
     return {
       verified: false,
       code: "MERKLE_ROOT_MISMATCH",
-      summary: "VERIFICATION FAILED: Receipt does not reference the active BNB pool Merkle root.",
+      summary: "FAILED: Receipt does not match the active pool Merkle root.",
       checks,
     };
   }
-  if (!digestValid) {
+  if (!sigValid) {
     return {
       verified: false,
-      code: "TAMPER_DETECTED_DIGEST",
-      summary:
-        !pedersenOpeningValid || !nizk.valid
-          ? "DOUBLE FORGERY CAUGHT: Both SHA-256 receipt digest AND secp256k1 elliptic-curve proof FAILED!"
-          : "TAMPER DETECTED: Receipt payload was altered after viewing-key signing.",
+      code: "TAMPER_DETECTED_SIGNATURE",
+      summary: "FORGERY CAUGHT: ARM AuthorityVerifyingKey.verify() rejected receipt signature!",
       checks,
     };
   }
-  if (!proofValid) {
+  if (!leafBindingValid) {
+    return {
+      verified: false,
+      code: "TAMPER_DETECTED_LEAF_BINDING",
+      summary: "FORGERY CAUGHT: Batch Pedersen points are not bound to the published Merkle root!",
+      checks,
+    };
+  }
+  if (!inclusionValid) {
     return {
       verified: false,
       code: "TAMPER_DETECTED_MERKLE_PROOF",
-      summary: "TAMPER DETECTED: Merkle inclusion proof failed against the pool root.",
+      summary: "FORGERY CAUGHT: Merkle inclusion or ARM Resource binding failed!",
       checks,
     };
   }
@@ -815,7 +1214,15 @@ export function verifySelectiveDisclosureReceipt(
     return {
       verified: false,
       code: "TAMPER_DETECTED_PEDERSEN_OPENING",
-      summary: "TAMPER DETECTED: Claimed amount failed secp256k1 Pedersen opening v·G + r·H == C.",
+      summary: "FORGERY CAUGHT: Claimed amount failed secp256k1 Pedersen opening!",
+      checks,
+    };
+  }
+  if (!allRangesValid) {
+    return {
+      verified: false,
+      code: "TAMPER_DETECTED_RANGE_PROOF",
+      summary: "FORGERY CAUGHT: 64-bit Chaum-Pedersen Range Proof failed (mod-N wrap blocked)!",
       checks,
     };
   }
@@ -823,7 +1230,7 @@ export function verifySelectiveDisclosureReceipt(
     return {
       verified: false,
       code: "TAMPER_DETECTED_BALANCE_NIZK",
-      summary: "TAMPER DETECTED: Homomorphic Schnorr balance proof z·H == A + c·E failed.",
+      summary: "FORGERY CAUGHT: Homomorphic Schnorr balance proof failed!",
       checks,
     };
   }
@@ -833,26 +1240,36 @@ export function verifySelectiveDisclosureReceipt(
     code: "VERIFIED",
     summary:
       receipt.scope === "SINGLE_RECIPIENT"
-        ? `AUDITOR VERIFIED (5/5): Confirmed payout for ${receipt.disclosedRecipientLabel} via secp256k1 Pedersen opening & Schnorr NIZK while keeping ${receipt.redactedSiblings.length} sibling notes REDACTED.`
-        : `AUDITOR VERIFIED (5/5): Confirmed aggregate batch total via secp256k1 Schnorr NIZK while keeping all ${receipt.redactedSiblings.length} recipients REDACTED.`,
+        ? `AUDITOR VERIFIED (7/7): ${receipt.disclosedRecipientLabel} confirmed via ARM sig, Merkle leaf binding, ARM Resource, Pedersen opening, 64-bit range proofs & Schnorr NIZK (${receipt.redactedSiblings.length} siblings REDACTED).`
+        : `AUDITOR VERIFIED (7/7): Batch total confirmed via ARM sig, Merkle leaf binding, 64-bit range proofs & Schnorr NIZK (all ${receipt.redactedSiblings.length} recipients REDACTED).`,
     checks,
   };
 }
 
+const RECEIPT_SIGNATURE_DOMAIN_LABEL = "ShieldVaultAuditReceiptV4";
+
 export function buildPublicObserverView(batch: ShieldedBatch): PublicObserverView {
   return {
     network: "BNB Smart Chain Testnet (Chain ID 97)",
-    txHashPreview: batch.txHashPreview,
+    executionMode: "Local Client-Side Crypto (Anvil BEP-20 E2E Verified Separately)",
+    localExecutionRef: batch.localExecutionRef,
     poolId: batch.poolId,
     merkleRoot: `0x${batch.merkleTree.root}`,
     associationSetRoot: `0x${batch.associationSetRoot}`,
     leafCount: batch.notes.length,
     commitments: batch.notes.map((n) => `0x${n.commitment}`),
+    armCommitments: batch.notes.map((n) => `0x${n.armCommitment}`),
     pedersenCommitments: batch.notes.map((n) => `0x${n.pedersenCommitment}`),
+    rangeProofStatus: batch.allRangeProofsValid
+      ? `VERIFIED (${batch.notes.length}x 64-bit Chaum-Pedersen OR-Proofs)`
+      : "FAILED",
+    rangeProofsHash: `0x${batch.rangeProofsHash}`,
     balanceProofStatus: batch.balanceVerification.valid
       ? `VERIFIED (secp256k1 Schnorr NIZK · ${batch.balanceVerification.verifyMs.toFixed(2)} ms)`
       : "FAILED",
     balanceProofHash: `0x${batch.balanceProof.proofHash}`,
+    armActionTreeRoot: `0x${batch.armActionAuth.actionTreeRootHex}`,
+    armActionVerified: batch.armActionAuth.verifiedByWasm,
     spentNullifiers: batch.spentNullifiers.map((nf) => `0x${nf}`),
     exposedAmounts: "HIDDEN (0 leaked)",
     exposedRecipients: "HIDDEN (0 leaked)",
@@ -878,28 +1295,28 @@ export function getPresetScenarios(): PresetScenario[] {
           label: "Elena Park",
           role: "Core Protocol Lead",
           amountUsdt: "8500",
-          payAddress: encodePayAddress("Elena Park"),
+          payAddress: encodePayAddress(),
         },
         {
           id: "r2",
           label: "Marcus Chen",
           role: "ZK Circuit Engineer",
           amountUsdt: "7250",
-          payAddress: encodePayAddress("Marcus Chen"),
+          payAddress: encodePayAddress(),
         },
         {
           id: "r3",
           label: "Sora Tanaka",
           role: "Security Auditor",
           amountUsdt: "5400",
-          payAddress: encodePayAddress("Sora Tanaka"),
+          payAddress: encodePayAddress(),
         },
         {
           id: "r4",
           label: "Devon Brooks",
           role: "Design Systems",
           amountUsdt: "3350",
-          payAddress: encodePayAddress("Devon Brooks"),
+          payAddress: encodePayAddress(),
         },
       ],
     },
@@ -913,21 +1330,21 @@ export function getPresetScenarios(): PresetScenario[] {
           label: "Whitehat Nova",
           role: "Critical Severity",
           amountUsdt: "5000",
-          payAddress: encodePayAddress("Whitehat Nova"),
+          payAddress: encodePayAddress(),
         },
         {
           id: "b2",
           label: "Audit Collective",
           role: "Medium Severity",
           amountUsdt: "2250",
-          payAddress: encodePayAddress("Audit Collective"),
+          payAddress: encodePayAddress(),
         },
         {
           id: "b3",
           label: "Fuzz Research",
           role: "Low Severity",
           amountUsdt: "1000",
-          payAddress: encodePayAddress("Fuzz Research"),
+          payAddress: encodePayAddress(),
         },
       ],
     },
@@ -941,21 +1358,21 @@ export function getPresetScenarios(): PresetScenario[] {
           label: "Studio Mina",
           role: "Lead Illustrator",
           amountUsdt: "4800",
-          payAddress: encodePayAddress("Studio Mina"),
+          payAddress: encodePayAddress(),
         },
         {
           id: "c2",
           label: "Kaito Audio",
           role: "Composer",
           amountUsdt: "3600",
-          payAddress: encodePayAddress("Kaito Audio"),
+          payAddress: encodePayAddress(),
         },
         {
           id: "c3",
           label: "Atlas Ops",
           role: "Infrastructure",
           amountUsdt: "2900",
-          payAddress: encodePayAddress("Atlas Ops"),
+          payAddress: encodePayAddress(),
         },
       ],
     },

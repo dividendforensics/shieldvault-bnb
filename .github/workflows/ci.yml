@@ -1,0 +1,55 @@
+name: ShieldVault BNB v4.0 CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+
+      - name: Install Node & Python deps
+        run: |
+          npm ci --ignore-scripts
+          python -m pip install z3-solver
+
+      - name: Compile Solidity (0 errors, 0 warnings)
+        run: npm run compile:contract
+
+      - name: Typecheck & Vitest (Crypto + ARM WASM + Adversarial Suite)
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Foundry Solidity Unit + Fuzz Tests
+        run: forge test --fuzz-runs 2000 -vv
+
+      - name: Local Anvil Chain-97 BEP-20 E2E
+        run: node scripts/anvil_e2e.mjs
+
+      - name: Z3 BitVec(256) Honest Formal Verification (4 UNSAT + 2 SAT)
+        run: python verification/verify_shield_z3.py
+
+      - name: Cross-Language TS === Python Differential Oracle (incl. 64-bit Range Proofs)
+        run: |
+          npx tsx scripts/export_oracle_fixture.mts
+          python verification/differential_oracle.py
+
+      - name: Production Vite Build
+        run: npm run build

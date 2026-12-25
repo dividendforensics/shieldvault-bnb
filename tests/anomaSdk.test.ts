@@ -4,11 +4,16 @@ import { beforeAll, describe, expect, it } from "vitest";
 import {
   AUTH_SIGNATURE_DOMAIN,
   PAY_ADDRESS_BYTE_LENGTH,
-  deriveOfficialPayAddress,
+  authorizeAndVerifyArmAction,
+  createArmShieldedNote,
+  createRandomUserKeyring,
+  decryptArmNoteCiphertext,
   ensureAnomaWasmReady,
+  generateOfficialPayAddress,
   inspectOfficialPayAddress,
   isOfficialPayAddressValid,
-  signBatchWithArmWasm,
+  verifyArmActionSignature,
+  verifyEncodedArmResource,
 } from "../src/core/anomaAdapter";
 
 // Node.js undici fetch() does not support file:// URLs; shim local .wasm reads for Vitest ONLY.
@@ -18,53 +23,81 @@ beforeAll(() => {
     const urlStr = input instanceof URL ? input.toString() : typeof input === "string" ? input : input.url;
     if (urlStr.startsWith("file://") && urlStr.endsWith(".wasm")) {
       const buf = fs.readFileSync(fileURLToPath(urlStr));
-      return new Response(buf, {
-        status: 200,
-        headers: { "Content-Type": "application/wasm" },
-      });
+      return new Response(buf, { status: 200, headers: { "Content-Type": "application/wasm" } });
     }
     return origFetch(input, init);
   };
 });
 
-describe("Official @anomaorg/anoma-app-sdk@2.0.1 & ARM Rust-WASM v2.0.0", () => {
+describe("Official @anomaorg/anoma-app-sdk@2.0.1 & ARM Rust-WASM v2.0.0 Full Lifecycle (v4.0)", () => {
   it("initializes real Rust-WASM ARM bindings cleanly", async () => {
     const status = await ensureAnomaWasmReady();
-    if (!status.ready) console.error("WASM_INIT_ERROR:", status.error);
     expect(status.ready).toBe(true);
     expect(status.sdkVersion).toBe("2.0.1");
     expect(status.armBindingsVersion).toBe("2.0.0");
   });
 
-  it("derives valid 135-byte Base58 + CRC32 Anoma Pay Addresses and rejects 1-char tampers", async () => {
+  it("generates CSPRNG-unique 135-byte raw (Base58+CRC32) Pay Addresses & rejects 1-char tampers", async () => {
     await ensureAnomaWasmReady();
-    const { payAddress } = deriveOfficialPayAddress("Elena Park");
-    expect(isOfficialPayAddressValid(payAddress)).toBe(true);
+    const a = generateOfficialPayAddress();
+    const b = generateOfficialPayAddress();
+    expect(a.payAddress).not.toBe(b.payAddress);
+    expect(isOfficialPayAddressValid(a.payAddress)).toBe(true);
 
-    const report = inspectOfficialPayAddress(payAddress);
+    const report = inspectOfficialPayAddress(a.payAddress);
     expect(report.valid).toBe(true);
     expect(report.totalBytes).toBe(PAY_ADDRESS_BYTE_LENGTH);
-    expect(report.authorityPkHex.length).toBe(66); // 33 bytes
-    expect(report.discoveryPkHex.length).toBe(66); // 33 bytes
-    expect(report.encryptionPkHex.length).toBe(66); // 33 bytes
-    expect(report.nullifierKeyCommitmentHex.length).toBe(64); // 32 bytes
-    expect(report.crc32Hex.length).toBe(8); // 4 bytes
+    expect(report.authorityPkHex.length).toBe(66);
+    expect(report.discoveryPkHex.length).toBe(66);
+    expect(report.encryptionPkHex.length).toBe(66);
+    expect(report.nullifierKeyCommitmentHex.length).toBe(64);
+    expect(report.crc32Hex.length).toBe(8);
 
-    // Corrupt last character -> CRC32 checksum MUST reject!
-    const last = payAddress[payAddress.length - 1];
-    const replacement = last === "A" ? "B" : "A";
-    const tampered = payAddress.slice(0, -1) + replacement;
+    const last = a.payAddress[a.payAddress.length - 1];
+    const tampered = a.payAddress.slice(0, -1) + (last === "A" ? "B" : "A");
     expect(inspectOfficialPayAddress(tampered).valid).toBe(false);
   });
 
-  it("executes real ARM Rust-WASM TokenTransferAuthorization signature and calculateLabelRef", async () => {
+  it("executes real ARM Resource.create, Ciphertext.encrypt/decrypt, ActionTree, and AuthorityVerifyingKey.verify()", async () => {
     await ensureAnomaWasmReady();
-    const merkleRoot = "4399ce6809a25ce56067e4969e867507ab90b8598b4d89b0e1644b402f1a73b6";
-    const auth = signBatchWithArmWasm(merkleRoot, "shieldvault-test-operator");
+    const sender = createRandomUserKeyring();
+    const receiver = createRandomUserKeyring();
+    const wrongReceiver = createRandomUserKeyring();
 
+    const note = createArmShieldedNote({
+      quantityMicro: 8_500_000_000n,
+      recipientKeyring: receiver,
+      senderKeyring: sender,
+      memoPayload: { noteId: "note-1", label: "Elena Park" },
+      outputIndex: 0,
+    });
+
+    expect(note.armCommitmentHex.length).toBe(64);
+    expect(note.armNullifierHex.length).toBe(64);
+    expect(note.derivedNonceHex.length).toBe(64);
+    expect(verifyEncodedArmResource(note.encodedResource, note.armCommitmentHex, 8_500_000_000n)).toBe(true);
+    expect(verifyEncodedArmResource(note.encodedResource, note.armCommitmentHex, 1n)).toBe(false);
+
+    // Real Ciphertext decryption succeeds with recipient key & FAILS with wrong key!
+    const decrypted = decryptArmNoteCiphertext(note.ciphertextHex, note.recipientEncryptionSkHex);
+    expect(decrypted.label).toBe("Elena Park");
+    expect(decrypted.quantityMicro).toBe("8500000000");
+
+    const wrongSkHex = Buffer.from(wrongReceiver.encryptionKeyPair.privateKey).toString("hex");
+    expect(() => decryptArmNoteCiphertext(note.ciphertextHex, wrongSkHex)).toThrow();
+
+    // Real ActionTree + authorize + AuthorityVerifyingKey.verify()
+    const auth = authorizeAndVerifyArmAction([note.armNullifierHex], [note.armCommitmentHex], sender);
     expect(auth.domain).toBe(AUTH_SIGNATURE_DOMAIN);
-    expect(auth.labelRefHex.length).toBe(64); // 32-byte digest
-    expect(auth.signatureBytes).toBeGreaterThan(32);
-    expect(auth.signatureHex.length).toBe(auth.signatureBytes * 2);
+    expect(auth.verifiedByWasm).toBe(true);
+    expect(auth.permit2WitnessHex.length).toBeGreaterThan(32);
+
+    expect(
+      verifyArmActionSignature([note.armNullifierHex, note.armCommitmentHex], auth.signatureHex, auth.signerAuthorityPkHex)
+    ).toBe(true);
+    // Tampering tag leaf MUST fail verification!
+    expect(
+      verifyArmActionSignature([note.armCommitmentHex, note.armNullifierHex], auth.signatureHex, auth.signerAuthorityPkHex)
+    ).toBe(false);
   });
 });

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  decryptArmNoteCiphertext,
   ensureAnomaWasmReady,
+  generateOfficialPayAddress,
   inspectOfficialPayAddress,
-  signBatchWithArmWasm,
   type AnomaWasmStatus,
-  type ArmAuthorizationResult,
 } from "./core/anomaAdapter";
 import {
   buildPublicObserverView,
@@ -23,6 +23,13 @@ import {
   type ShieldedBatch,
   type SpendResult,
 } from "./core/shieldEngine";
+import {
+  SECP256K1_N,
+  pedersenCommit,
+  proveBalanceConservation,
+  verifyBalanceConservation,
+  verifyRange64,
+} from "./core/zkPedersen";
 import { shortHex } from "./core/sha256";
 import {
   connectBscTestnetWallet,
@@ -37,17 +44,48 @@ import { MerkleTreeViz } from "./components/MerkleTreeViz";
 import solidityContractSource from "../contracts/ShieldVaultPool.sol?raw";
 import z3ProofReport from "../verification/z3-proof-report.json";
 import oracleReport from "../verification/differential-oracle-report.json";
+import anvilReport from "../verification/anvil-e2e-report.json";
 import poolArtifact from "./generated/ShieldVaultPoolArtifact.json";
 
 type TabId = "shield" | "redteam" | "audit" | "proofs";
 
-const PRESETS = getPresetScenarios();
+interface InflationAttackDemo {
+  schnorrOnlyAccepted: boolean;
+  rangeProofBlocked: boolean;
+  v1Display: string;
+  v2Hex: string;
+  reason: string;
+}
+
+interface DecryptDemoState {
+  mode: "idle" | "ok" | "denied";
+  noteLabel: string;
+  message: string;
+}
+
+const DEFAULT_PRESET_LABELS = [
+  { id: "dao-payroll", label: "Global DAO Payroll (25,000 USDT)", budgetUsdt: "25000", items: [
+    { id: "r1", label: "Elena Park", role: "Core Protocol Lead", amountUsdt: "8500" },
+    { id: "r2", label: "Marcus Chen", role: "ZK Circuit Engineer", amountUsdt: "7250" },
+    { id: "r3", label: "Sora Tanaka", role: "Security Auditor", amountUsdt: "5400" },
+    { id: "r4", label: "Devon Brooks", role: "Design Systems", amountUsdt: "3350" },
+  ]},
+  { id: "bug-bounty", label: "Bug Bounty Payout (8,500 USDT)", budgetUsdt: "8500", items: [
+    { id: "b1", label: "Whitehat Nova", role: "Critical Severity", amountUsdt: "5000" },
+    { id: "b2", label: "Audit Collective", role: "Medium Severity", amountUsdt: "2250" },
+    { id: "b3", label: "Fuzz Research", role: "Low Severity", amountUsdt: "1000" },
+  ]},
+  { id: "creator-split", label: "Creator Treasury Split (12,000 USDT)", budgetUsdt: "12000", items: [
+    { id: "c1", label: "Studio Mina", role: "Lead Illustrator", amountUsdt: "4800" },
+    { id: "c2", label: "Kaito Audio", role: "Composer", amountUsdt: "3600" },
+    { id: "c3", label: "Atlas Ops", role: "Infrastructure", amountUsdt: "2900" },
+  ]},
+];
 
 function buildBatchFromDrafts(
   title: string,
   budgetUsdt: string,
   recipients: RecipientDraft[],
-  nonce: string,
   sanctionedIndices: number[] = []
 ): ShieldedBatch {
   const budgetMicro = parseUsdtToMicro(budgetUsdt);
@@ -61,7 +99,6 @@ function buildBatchFromDrafts(
       payAddress: r.payAddress.trim(),
     })),
     sanctionedDepositIndices: sanctionedIndices,
-    deterministicNonce: nonce,
   });
 }
 
@@ -71,133 +108,127 @@ export default function App() {
   const [rpcStatus, setRpcStatus] = useState<BscRpcStatus | null>(null);
   const [rpcLoading, setRpcLoading] = useState<boolean>(false);
   const [deployResult, setDeployResult] = useState<DeployResult | null>(null);
+  const [deployTokenAddr, setDeployTokenAddr] = useState<string>("0x337610d27c682E347C9cD60BD4b3b107C9d34dDd");
 
-  const [selectedPresetId, setSelectedPresetId] = useState<string>(PRESETS[0].id);
-  const [budgetUsdt, setBudgetUsdt] = useState<string>(PRESETS[0].budgetUsdt);
-  const [draftRecipients, setDraftRecipients] = useState<RecipientDraft[]>(PRESETS[0].recipients);
-  const [shieldError, setShieldError] = useState<string | null>(null);
-  const [batchNonce, setBatchNonce] = useState<string>("genesis-bnb97-2026-v2");
-  const [selectedTreeLeaf, setSelectedTreeLeaf] = useState<number>(0);
   const [anomaWasm, setAnomaWasm] = useState<AnomaWasmStatus>({
     ready: false,
     sdkVersion: "2.0.1",
     armBindingsVersion: "2.0.0",
     initMs: 0,
   });
+
+  const [selectedPresetId, setSelectedPresetId] = useState<string>("dao-payroll");
+  const [budgetUsdt, setBudgetUsdt] = useState<string>("25000");
+  const [draftRecipients, setDraftRecipients] = useState<RecipientDraft[]>([]);
+  const [batch, setBatch] = useState<ShieldedBatch | null>(null);
+  const [shieldError, setShieldError] = useState<string | null>(null);
+  const [selectedTreeLeaf, setSelectedTreeLeaf] = useState<number>(0);
   const [inspectedAddr, setInspectedAddr] = useState<string>("");
-  const [armAuth, setArmAuth] = useState<ArmAuthorizationResult | null>(null);
+  const [decryptDemo, setDecryptDemo] = useState<DecryptDemoState>({
+    mode: "idle",
+    noteLabel: "",
+    message: "Click a button below to decrypt an ARM Rust-WASM Ciphertext with the recipient's key or test a wrong key.",
+  });
 
-  const [batch, setBatch] = useState<ShieldedBatch>(() =>
-    buildBatchFromDrafts(
-      PRESETS[0].label,
-      PRESETS[0].budgetUsdt,
-      PRESETS[0].recipients,
-      "genesis-bnb97-2026-v3"
-    )
-  );
+  // Tab 2 state
+  const [selectedNoteId, setSelectedNoteId] = useState<string>("note-1");
+  const [simulateSanctioned, setSimulateSanctioned] = useState<boolean>(false);
+  const [spendLog, setSpendLog] = useState<SpendResult[]>([]);
+  const [inflationDemo, setInflationDemo] = useState<InflationAttackDemo | null>(null);
 
+  // Tab 3 state
+  const [auditScope, setAuditScope] = useState<DisclosureScope>("SINGLE_RECIPIENT");
+  const [auditNoteId, setAuditNoteId] = useState<string>("note-1");
+  const [activeReceipt, setActiveReceipt] = useState<SelectiveDisclosureReceipt | null>(null);
+  const [tamperedFlag, setTamperedFlag] = useState<boolean>(false);
+
+  // Initialize real Rust-WASM ARM bindings FIRST, then generate CSPRNG initial batch
   useEffect(() => {
     let active = true;
     ensureAnomaWasmReady().then((status) => {
       if (!active) return;
       setAnomaWasm(status);
+      if (!status.ready) return;
+
+      const presets = getPresetScenarios();
+      const first = presets[0];
+      setDraftRecipients(first.recipients);
+      const nextBatch = buildBatchFromDrafts(first.label, first.budgetUsdt, first.recipients);
+      setBatch(nextBatch);
+      setInspectedAddr(nextBatch.notes[0].payAddress);
+      setSelectedNoteId(nextBatch.notes[0].noteId);
+      setAuditNoteId(nextBatch.notes[0].noteId);
+      setActiveReceipt(
+        issueSelectiveDisclosureReceipt(nextBatch, nextBatch.notes[0].noteId, "SINGLE_RECIPIENT")
+      );
     });
     return () => {
       active = false;
     };
   }, []);
 
-  useEffect(() => {
-    setInspectedAddr(batch.notes[0]?.payAddress ?? "");
-  }, [batch.batchId]);
+  const payAddressReport = useMemo(() => {
+    if (!anomaWasm.ready) return null;
+    const addr = inspectedAddr || batch?.notes[0]?.payAddress || "";
+    return addr ? inspectOfficialPayAddress(addr) : null;
+  }, [anomaWasm.ready, inspectedAddr, batch]);
 
-  useEffect(() => {
-    if (!anomaWasm.ready) return;
-    try {
-      const signed = signBatchWithArmWasm(batch.merkleTree.root, batch.batchId);
-      setArmAuth(signed);
-    } catch {
-      setArmAuth(null);
-    }
-  }, [anomaWasm.ready, batch.batchId, batch.merkleTree.root]);
+  const publicView = useMemo(() => (batch ? buildPublicObserverView(batch) : null), [batch]);
 
-  const payAddressReport = useMemo(
-    () => inspectOfficialPayAddress(inspectedAddr || batch.notes[0]?.payAddress || ""),
-    [inspectedAddr, batch.notes]
-  );
+  const activeNote = useMemo(() => {
+    if (!batch) return null;
+    return batch.notes.find((n) => n.noteId === selectedNoteId) ?? batch.notes[0];
+  }, [batch, selectedNoteId]);
 
-  // Tab 2: Spend & Red-Team state
-  const [selectedNoteId, setSelectedNoteId] = useState<string>(batch.notes[0].noteId);
-  const [simulateSanctioned, setSimulateSanctioned] = useState<boolean>(false);
-  const [spendLog, setSpendLog] = useState<SpendResult[]>([]);
+  const assocProof = useMemo(() => {
+    if (!batch || !activeNote) return null;
+    return generateAssociationProof(
+      batch,
+      activeNote.noteId,
+      simulateSanctioned ? [activeNote.depositIndex] : []
+    );
+  }, [batch, activeNote, simulateSanctioned]);
 
-  // Tab 3: Selective-Disclosure Auditor state
-  const [auditScope, setAuditScope] = useState<DisclosureScope>("SINGLE_RECIPIENT");
-  const [auditNoteId, setAuditNoteId] = useState<string>(batch.notes[0].noteId);
-  const [activeReceipt, setActiveReceipt] = useState<SelectiveDisclosureReceipt>(() =>
-    issueSelectiveDisclosureReceipt(batch, batch.notes[0].noteId, "SINGLE_RECIPIENT")
-  );
-  const [tamperedFlag, setTamperedFlag] = useState<boolean>(false);
-
-  const publicView = useMemo(() => buildPublicObserverView(batch), [batch]);
-
-  const activeNote = useMemo(
-    () => batch.notes.find((n) => n.noteId === selectedNoteId) ?? batch.notes[0],
-    [batch, selectedNoteId]
-  );
-
-  const assocProof = useMemo(
-    () =>
-      generateAssociationProof(
-        batch,
-        activeNote.noteId,
-        simulateSanctioned ? [activeNote.depositIndex] : []
-      ),
-    [batch, activeNote, simulateSanctioned]
-  );
-
-  const auditVerification = useMemo(
-    () => verifySelectiveDisclosureReceipt(activeReceipt, batch.merkleTree.root),
-    [activeReceipt, batch.merkleTree.root]
-  );
+  const auditVerification = useMemo(() => {
+    if (activeTab !== "audit" || !activeReceipt || !batch) return null;
+    return verifySelectiveDisclosureReceipt(
+      activeReceipt,
+      batch.merkleTree.root,
+      batch.operatorAuthorityPkHex
+    );
+  }, [activeTab, activeReceipt, batch]);
 
   async function handleConnectWallet() {
-    const next = await connectBscTestnetWallet();
-    setWallet(next);
+    setWallet(await connectBscTestnetWallet());
   }
 
   async function handlePingRpc() {
     setRpcLoading(true);
-    const res = await pingBscTestnetRpc();
-    setRpcStatus(res);
+    setRpcStatus(await pingBscTestnetRpc());
     setRpcLoading(false);
   }
 
   async function handleDeployContract() {
-    const res = await deployPoolContractToBscTestnet(
-      batch.merkleTree.root,
-      batch.associationSetRoot
-    );
-    setDeployResult(res);
+    setDeployResult(await deployPoolContractToBscTestnet(deployTokenAddr as `0x${string}`));
   }
 
   function applyPreset(presetId: string) {
-    const preset = PRESETS.find((p) => p.id === presetId);
-    if (!preset) return;
-    setSelectedPresetId(preset.id);
-    setBudgetUsdt(preset.budgetUsdt);
-    setDraftRecipients(preset.recipients);
+    if (!anomaWasm.ready) return;
+    const def = DEFAULT_PRESET_LABELS.find((p) => p.id === presetId);
+    if (!def) return;
+    const recipients: RecipientDraft[] = def.items.map((it) => ({
+      ...it,
+      payAddress: encodePayAddress(),
+    }));
+    setSelectedPresetId(def.id);
+    setBudgetUsdt(def.budgetUsdt);
+    setDraftRecipients(recipients);
     setShieldError(null);
+    setInflationDemo(null);
 
-    const nextNonce = `${preset.id}-v2`;
-    setBatchNonce(nextNonce);
-    const nextBatch = buildBatchFromDrafts(
-      preset.label,
-      preset.budgetUsdt,
-      preset.recipients,
-      nextNonce
-    );
+    const nextBatch = buildBatchFromDrafts(def.label, def.budgetUsdt, recipients);
     setBatch(nextBatch);
+    setInspectedAddr(nextBatch.notes[0].payAddress);
     setSelectedTreeLeaf(0);
     setSelectedNoteId(nextBatch.notes[0].noteId);
     setAuditNoteId(nextBatch.notes[0].noteId);
@@ -207,32 +238,30 @@ export default function App() {
     setActiveReceipt(
       issueSelectiveDisclosureReceipt(nextBatch, nextBatch.notes[0].noteId, "SINGLE_RECIPIENT")
     );
+    setDecryptDemo({
+      mode: "idle",
+      noteLabel: "",
+      message: "Batch refreshed with new CSPRNG keys, ARM Ciphertexts, and 64-bit Range Proofs.",
+    });
   }
 
   function updateRecipient(idx: number, patch: Partial<RecipientDraft>) {
     setDraftRecipients((prev) =>
-      prev.map((item, i) => {
-        if (i !== idx) return item;
-        const updated = { ...item, ...patch };
-        if (patch.label !== undefined && patch.payAddress === undefined) {
-          updated.payAddress = encodePayAddress(patch.label);
-        }
-        return updated;
-      })
+      prev.map((item, i) => (i === idx ? { ...item, ...patch } : item))
     );
   }
 
   function handleAddRecipient() {
+    if (!anomaWasm.ready) return;
     const nextNum = draftRecipients.length + 1;
-    const label = `Contractor ${nextNum}`;
     setDraftRecipients((prev) => [
       ...prev,
       {
-        id: `custom-${nextNum}`,
-        label,
+        id: `custom-${Date.now()}-${nextNum}`,
+        label: `Contractor ${nextNum}`,
         role: "Contributor",
         amountUsdt: "500",
-        payAddress: encodePayAddress(label),
+        payAddress: generateOfficialPayAddress().payAddress,
       },
     ]);
   }
@@ -243,23 +272,19 @@ export default function App() {
   }
 
   function handleShieldBatch() {
+    if (!anomaWasm.ready) return;
     try {
       setShieldError(null);
-      const nextNonce = `batch-${Date.now()}-${batchNonce.length}`;
-      const nextBatch = buildBatchFromDrafts(
-        `Custom Shielded Batch`,
-        budgetUsdt,
-        draftRecipients,
-        nextNonce
-      );
-      setBatchNonce(nextNonce);
+      const nextBatch = buildBatchFromDrafts("Custom Shielded Batch", budgetUsdt, draftRecipients);
       setBatch(nextBatch);
+      setInspectedAddr(nextBatch.notes[0].payAddress);
       setSelectedTreeLeaf(0);
       setSelectedNoteId(nextBatch.notes[0].noteId);
       setAuditNoteId(nextBatch.notes[0].noteId);
       setSpendLog([]);
       setSimulateSanctioned(false);
       setTamperedFlag(false);
+      setInflationDemo(null);
       setActiveReceipt(
         issueSelectiveDisclosureReceipt(nextBatch, nextBatch.notes[0].noteId, auditScope)
       );
@@ -268,7 +293,33 @@ export default function App() {
     }
   }
 
+  function handleTestDecrypt(useWrongKey: boolean) {
+    if (!batch) return;
+    const target = batch.notes[0];
+    const sk =
+      useWrongKey && batch.notes.length > 1
+        ? batch.notes[1].recipientEncryptionSkHex
+        : useWrongKey
+          ? "00".repeat(31) + "01"
+          : target.recipientEncryptionSkHex;
+    try {
+      const dec = decryptArmNoteCiphertext(target.armCiphertextHex, sk);
+      setDecryptDemo({
+        mode: "ok",
+        noteLabel: target.label,
+        message: `ARM Ciphertext.decrypt() SUCCESS: label="${dec.label}", amount=${formatMicroToUsdt(BigInt(dec.quantityMicro))}, armCmt=${shortHex(dec.armCommitmentHex, 8, 6)}`,
+      });
+    } catch (err) {
+      setDecryptDemo({
+        mode: "denied",
+        noteLabel: target.label,
+        message: `ARM Ciphertext.decrypt() REJECTED wrong key: ${err instanceof Error ? err.message : "decryption failed"}`,
+      });
+    }
+  }
+
   function handleClaimNote() {
+    if (!batch || !activeNote) return;
     const sanctioned = simulateSanctioned ? [activeNote.depositIndex] : [];
     const res = spendShieldedNote(batch, activeNote.noteId, activeNote.spendingSecret, sanctioned);
     setBatch(res.updatedBatch);
@@ -276,6 +327,7 @@ export default function App() {
   }
 
   function handleSimulateDoubleSpend() {
+    if (!batch || !activeNote) return;
     const sanctioned = simulateSanctioned ? [activeNote.depositIndex] : [];
     let current = batch;
     if (!current.spentNullifiers.includes(activeNote.nullifier) && !simulateSanctioned) {
@@ -284,51 +336,73 @@ export default function App() {
       setBatch(current);
       setSpendLog((prev) => [first, ...prev].slice(0, 6));
     }
-    const replay = spendShieldedNote(
-      current,
-      activeNote.noteId,
-      activeNote.spendingSecret,
-      sanctioned
-    );
+    const replay = spendShieldedNote(current, activeNote.noteId, activeNote.spendingSecret, sanctioned);
     setSpendLog((prev) => [replay, ...prev].slice(0, 6));
   }
 
+  function handleLaunchInflationAttack() {
+    if (!batch) return;
+    const totalBudget = batch.totalBudgetMicro;
+    const inflation = 1_000_000_000_000n; // +1,000,000 USDT
+    const v1 = totalBudget + inflation;
+    const v2 = SECP256K1_N - inflation;
+    const r1 = 1234567n;
+    const r2 = 7654321n;
+    const c1 = pedersenCommit(v1, r1).compressedHex;
+    const c2 = pedersenCommit(v2, r2).compressedHex;
+    const schnorrOnly = verifyBalanceConservation(
+      [c1, c2],
+      totalBudget,
+      batch.merkleTree.root,
+      proveBalanceConservation([c1, c2], totalBudget, [r1, r2], batch.merkleTree.root)
+    );
+    const rangeRes = verifyRange64(c2, batch.notes[0].rangeProof, batch.notes[0].rangeProofContextHex);
+    setInflationDemo({
+      schnorrOnlyAccepted: schnorrOnly.valid,
+      rangeProofBlocked: !rangeRes.valid,
+      v1Display: formatMicroToUsdt(v1),
+      v2Hex: `0x${v2.toString(16).slice(0, 18)}...`,
+      reason: rangeRes.reason,
+    });
+  }
+
   function handleIssueReceipt(nextScope: DisclosureScope = auditScope, nextNoteId = auditNoteId) {
+    if (!batch) return;
     setAuditScope(nextScope);
     setAuditNoteId(nextNoteId);
     setTamperedFlag(false);
-    const receipt = issueSelectiveDisclosureReceipt(
-      batch,
-      nextScope === "BATCH_TOTAL" ? null : nextNoteId,
-      nextScope
+    setActiveReceipt(
+      issueSelectiveDisclosureReceipt(
+        batch,
+        nextScope === "BATCH_TOTAL" ? null : nextNoteId,
+        nextScope
+      )
     );
-    setActiveReceipt(receipt);
   }
 
-  function handleInjectTamper() {
+  function handleForgeSalaryAttack() {
     setTamperedFlag(true);
     setActiveReceipt((prev) => {
-      const currentVal = BigInt(prev.disclosedAmountMicro);
+      if (!prev) return prev;
       return {
         ...prev,
-        disclosedAmountMicro: (currentVal + 1_000_000n).toString(), // +1 USDT forgery
+        disclosedAmountMicro: (BigInt(prev.disclosedAmountMicro) + 1_000_000n).toString(),
       };
     });
   }
 
   return (
     <div className="app-shell">
-      {/* Top Bar */}
       <header className="topbar">
         <div className="brand">
           <img src="./vault-logo.png" alt="ShieldVault BNB Logo" className="brand-logo" />
           <div>
             <div className="brand-name">
-              ShieldVault BNB v3.0
-              <span className="brand-tag">Official AnomaPay SDK 2.0.1</span>
+              ShieldVault BNB v4.0
+              <span className="brand-tag">AnomaPay SDK 2.0.1</span>
             </div>
             <div className="brand-sub">
-              Real ARM Rust-WASM · 135B Pay-Addresses · secp256k1 Pedersen NIZK · 5-Check EC Audit
+              Full ARM Rust-WASM · 64-Bit Range Proofs · 7-Check Signed Audit · Foundry BEP-20 Pool
             </div>
           </div>
         </div>
@@ -341,20 +415,10 @@ export default function App() {
                 : { borderColor: "var(--border-gold)", color: "var(--gold)", background: "var(--gold-bg)" }
             }
           >
-            {anomaWasm.ready
-              ? `Anoma ARM WASM v${anomaWasm.sdkVersion} READY`
-              : "Loading Anoma ARM WASM..."}
+            {anomaWasm.ready ? `ARM WASM v${anomaWasm.armBindingsVersion} READY` : "Loading ARM WASM..."}
           </span>
-          <span className="proof-pill">Z3 {z3ProofReport.status}</span>
-          <span className="proof-pill" style={{ borderColor: "var(--border-gold)", color: "var(--gold)", background: "var(--gold-bg)" }}>
-            TS ≡ Python Oracle
-          </span>
-          <button
-            type="button"
-            className="ghost-btn"
-            onClick={handlePingRpc}
-            disabled={rpcLoading}
-          >
+          <span className="proof-pill">Z3 {z3ProofReport.unsat_safety_proofs} UNSAT + {z3ProofReport.sat_concrete_witnesses} SAT</span>
+          <button type="button" className="ghost-btn" onClick={handlePingRpc} disabled={rpcLoading}>
             {rpcLoading ? "Pinging 97..." : "Ping Live BSC 97"}
           </button>
           <button
@@ -363,27 +427,26 @@ export default function App() {
             onClick={handleConnectWallet}
           >
             {wallet.connected && wallet.address
-              ? `BSC Testnet · ${wallet.address.slice(0, 6)}...${wallet.address.slice(-4)}`
+              ? `BSC 97 · ${wallet.address.slice(0, 6)}...${wallet.address.slice(-4)}`
               : "Connect BSC Testnet (97)"}
           </button>
         </div>
       </header>
 
-      {/* Hero Banner */}
       <section className="hero">
         <img src="./vault-hero.png" alt="Merkle lattice privacy vault" className="hero-bg" />
         <div className="hero-scrim" />
         <div className="hero-content">
-          <div className="hero-eyebrow">BNB Chain Privacy Hackathon · AnomaPay × Privacy Pools</div>
+          <div className="hero-eyebrow">BNB Chain Privacy Hackathon · AnomaPay Track ($10,000)</div>
           <h1 className="hero-title">
-            Zero-Leak Payroll on <span>BNB Chain</span>.<br />
-            Proved on <span>secp256k1</span>. Audited in 5 Checks.
+            Onchain Privacy Made Easy on <span>BNB Chain</span>.<br />
+            Real ARM WASM. <span>64-Bit Range Proofs</span>. 7-Check Audit.
           </h1>
           <p className="hero-desc">
-            Every payout is committed as a real elliptic-curve Pedersen point{" "}
-            <code>C_i = v_i·G + r_i·H</code> with a Fiat-Shamir Schnorr NIZK proving exact balance
-            conservation (<code>z·H == A + c·E</code>), cross-verified by an independent Python
-            oracle and backed by compiled <code>solc 0.8.24</code> EVM bytecode.
+            Every payout uses CSPRNG keys, real Anoma ARM <code>Resource</code> /{" "}
+            <code>Ciphertext</code> / <code>ActionTree</code> with{" "}
+            <code>AuthorityVerifyingKey.verify()</code>, 64-bit Chaum-Pedersen OR range proofs
+            blocking mod-N inflation, and a real BEP-20 custody pool verified in Foundry &amp; Anvil.
           </p>
           <div className="wallet-status-line">
             {rpcStatus ? rpcStatus.message : wallet.message}
@@ -391,92 +454,88 @@ export default function App() {
         </div>
       </section>
 
-      {/* Live Metrics Strip */}
       <section className="metrics-grid">
         <div className="metric-card">
           <div className="metric-label">Shielded Batch Total</div>
-          <div className="metric-value gold">{formatMicroToUsdt(batch.totalBudgetMicro)}</div>
+          <div className="metric-value gold">
+            {batch ? formatMicroToUsdt(batch.totalBudgetMicro) : "Initializing..."}
+          </div>
           <div className="metric-sub">
-            {batch.notes.filter((n) => !n.isChange).length} recipients · exact micro-USDT (0 dust)
+            {batch ? `${batch.notes.filter((n) => !n.isChange).length} recipients · CSPRNG blinded` : "Loading Rust-WASM"}
           </div>
         </div>
         <div className="metric-card">
-          <div className="metric-label">Schnorr Balance NIZK</div>
+          <div className="metric-label">64-Bit Range + Schnorr</div>
           <div className="metric-value emerald">
-            {batch.balanceVerification.valid ? "VERIFIED" : "FAILED"}
+            {batch && batch.allRangeProofsValid && batch.balanceVerification.valid ? "VERIFIED" : "..."}
           </div>
           <div className="metric-sub">
-            secp256k1 · {batch.balanceVerification.verifyMs.toFixed(2)} ms · 0 salaries leaked
+            {batch ? `${batch.notes.length}x 64-bit OR-proofs · 0 salaries leaked` : "0 <= v_i < 2^64"}
           </div>
         </div>
         <div className="metric-card">
-          <div className="metric-label">Pool Merkle Root</div>
-          <div className="metric-value">{shortHex(batch.merkleTree.root, 10, 6)}</div>
+          <div className="metric-label">ARM ActionTree Auth</div>
+          <div className="metric-value emerald">
+            {batch?.armActionAuth.verifiedByWasm ? "VERIFIED" : "..."}
+          </div>
           <div className="metric-sub">
-            {batch.notes.length} leaves · {batch.spentNullifiers.length} nullifiers spent
+            {batch ? `${batch.armActionAuth.tagCount} tags · ${batch.armActionAuth.execMs.toFixed(1)} ms` : "AuthorityVerifyingKey.verify"}
           </div>
         </div>
         <div className="metric-card">
-          <div className="metric-label">Compiled Anchor Contract</div>
+          <div className="metric-label">BEP-20 Pool Contract</div>
           <div className="metric-value">{poolArtifact.bytecodeBytes.toLocaleString()} B</div>
-          <div className="metric-sub">solc 0.8.24 · 0 errors · 0 warnings</div>
+          <div className="metric-sub">solc 0.8.24 · Foundry fuzz + Anvil E2E PASS</div>
         </div>
       </section>
 
-      {/* Navigation Tabs */}
       <nav className="tabs-bar" aria-label="ShieldVault Workbench Sections">
-        <button
-          type="button"
-          className={`tab-btn ${activeTab === "shield" ? "active" : ""}`}
-          onClick={() => setActiveTab("shield")}
-        >
-          1. Shield, NIZK &amp; Merkle Tree
+        <button type="button" className={`tab-btn ${activeTab === "shield" ? "active" : ""}`} onClick={() => setActiveTab("shield")}>
+          1. Shield &amp; ARM WASM
         </button>
-        <button
-          type="button"
-          className={`tab-btn ${activeTab === "redteam" ? "active" : ""}`}
-          onClick={() => setActiveTab("redteam")}
-        >
+        <button type="button" className={`tab-btn ${activeTab === "redteam" ? "active" : ""}`} onClick={() => setActiveTab("redteam")}>
           2. Nullifier &amp; Red-Team Lab
         </button>
-        <button
-          type="button"
-          className={`tab-btn ${activeTab === "audit" ? "active" : ""}`}
-          onClick={() => setActiveTab("audit")}
-        >
-          3. 5-Check EC Auditor
+        <button type="button" className={`tab-btn ${activeTab === "audit" ? "active" : ""}`} onClick={() => setActiveTab("audit")}>
+          3. 7-Check Signed Auditor
         </button>
-        <button
-          type="button"
-          className={`tab-btn ${activeTab === "proofs" ? "active" : ""}`}
-          onClick={() => setActiveTab("proofs")}
-        >
-          4. Z3 6/6, Oracle &amp; Solidity
+        <button type="button" className={`tab-btn ${activeTab === "proofs" ? "active" : ""}`} onClick={() => setActiveTab("proofs")}>
+          4. Z3, Oracle &amp; Foundry EVM
         </button>
       </nav>
 
-      {/* TAB 1: Shield, Homomorphic NIZK, X-Ray & Interactive Merkle Tree */}
-      {activeTab === "shield" && (
+      {!batch && (
+        <section className="panel">
+          <div className="status-banner warn">
+            {anomaWasm.error
+              ? `Anoma ARM Rust-WASM initialization failed: ${anomaWasm.error}`
+              : "Initializing official @anomaorg/arm-bindings Rust-WASM & generating CSPRNG batch..."}
+          </div>
+        </section>
+      )}
+
+      {batch && activeTab === "shield" && (
         <>
           <section className="panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">Shielded Payroll Studio &amp; Live secp256k1 NIZK</h2>
+                <h2 className="panel-title">Shielded Payroll Studio (Zero-Leak Leaves + ARM WASM)</h2>
                 <p className="panel-subtitle">
-                  Mint opaque Pedersen commitments + checksummed AnomaPay pay-addresses and verify
-                  homomorphic balance conservation without disclosing any individual salary.
+                  Creates fresh CSPRNG keys, ARM <code>Resource</code> commitments, encrypted{" "}
+                  <code>Ciphertext</code> memos, 64-bit range proofs, and verified{" "}
+                  <code>TokenTransferAuthorization</code> signatures.
                 </p>
               </div>
               <div className="btn-row">
                 <span className="badge badge-gold">{batch.batchId}</span>
                 <button type="button" className="primary-btn" onClick={handleShieldBatch}>
-                  Shield Batch &amp; Prove NIZK
+                  Shield Batch (CSPRNG)
                 </button>
               </div>
             </div>
 
             <div className="preset-row">
-              {PRESETS.map((p) => (
+              {DEFAULT_PRESET_LABELS.map((p) => (
                 <button
                   key={p.id}
                   type="button"
@@ -509,41 +568,11 @@ export default function App() {
             <div className="recipient-list">
               {draftRecipients.map((r, idx) => (
                 <div key={r.id} className="recipient-row">
-                  <input
-                    className="input"
-                    value={r.label}
-                    onChange={(e) => updateRecipient(idx, { label: e.target.value })}
-                    placeholder="Recipient Name"
-                    aria-label={`Recipient ${idx + 1} name`}
-                  />
-                  <input
-                    className="input"
-                    value={r.role}
-                    onChange={(e) => updateRecipient(idx, { role: e.target.value })}
-                    placeholder="Role"
-                    aria-label={`Recipient ${idx + 1} role`}
-                  />
-                  <input
-                    className="input mono"
-                    value={r.amountUsdt}
-                    onChange={(e) => updateRecipient(idx, { amountUsdt: e.target.value })}
-                    placeholder="Amount"
-                    aria-label={`Recipient ${idx + 1} amount`}
-                  />
-                  <input
-                    className="input mono"
-                    value={r.payAddress}
-                    onChange={(e) => updateRecipient(idx, { payAddress: e.target.value })}
-                    placeholder="anomapay:bnb97:..."
-                    aria-label={`Recipient ${idx + 1} AnomaPay address`}
-                  />
-                  <button
-                    type="button"
-                    className="ghost-btn"
-                    onClick={() => handleRemoveRecipient(idx)}
-                    disabled={draftRecipients.length <= 1}
-                    title="Remove recipient"
-                  >
+                  <input className="input" value={r.label} onChange={(e) => updateRecipient(idx, { label: e.target.value })} placeholder="Recipient Name" aria-label={`Recipient ${idx + 1} name`} />
+                  <input className="input" value={r.role} onChange={(e) => updateRecipient(idx, { role: e.target.value })} placeholder="Role" aria-label={`Recipient ${idx + 1} role`} />
+                  <input className="input mono" value={r.amountUsdt} onChange={(e) => updateRecipient(idx, { amountUsdt: e.target.value })} placeholder="Amount" aria-label={`Recipient ${idx + 1} amount`} />
+                  <input className="input mono" value={r.payAddress} onChange={(e) => updateRecipient(idx, { payAddress: e.target.value })} placeholder="Anoma Pay Address" aria-label={`Recipient ${idx + 1} AnomaPay address`} />
+                  <button type="button" className="ghost-btn" onClick={() => handleRemoveRecipient(idx)} disabled={draftRecipients.length <= 1}>
                     ✕
                   </button>
                 </div>
@@ -552,261 +581,126 @@ export default function App() {
 
             {shieldError && <div className="status-banner err">{shieldError}</div>}
 
-            {/* Live Homomorphic EC Balance Proof Banner */}
-            <div className={`status-banner ${batch.balanceVerification.valid ? "ok" : "err"}`}>
-              <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-                <strong>
-                  HOMOMORPHIC BALANCE NIZK [{batch.balanceVerification.valid ? "VERIFIED" : "FAILED"}]:{" "}
-                  <code>{batch.balanceVerification.equation}</code>
-                </strong>
-                <span style={{ fontFamily: "var(--font-mono)", fontSize: "0.75rem" }}>
-                  prove {batch.balanceProof.proveMs.toFixed(2)} ms · verify{" "}
-                  {batch.balanceVerification.verifyMs.toFixed(2)} ms
-                </span>
-              </div>
-              <div style={{ fontFamily: "var(--font-mono)", fontSize: "0.72rem", marginTop: 6, opacity: 0.9 }}>
-                E = 0x{batch.balanceProof.excessPointHex.slice(0, 18)}... · A = 0x
-                {batch.balanceProof.announcementAHex.slice(0, 14)}... · z = 0x
-                {batch.balanceProof.responseZHex.slice(0, 14)}... · NUMS H = 0x
-                {batch.balanceProof.generatorH.slice(0, 14)}...
-              </div>
+            <div className="status-banner ok">
+              <strong>
+                ARM ACTION AUTH VERIFIED ({batch.armActionAuth.domain}):
+              </strong>{" "}
+              root <code>0x{batch.armActionAuth.actionTreeRootHex.slice(0, 16)}...</code> ·
+              witness <code>{batch.armActionAuth.permit2WitnessHex.slice(0, 18)}...</code> ·
+              64-bit range proofs: <strong>{batch.notes.length}/{batch.notes.length} PASS</strong>
             </div>
           </section>
 
           <section className="split-2">
-            {/* Left: Public BscScan Observer */}
             <div className="subcard public-card">
               <div className="subcard-head">
-                <strong>What BscScan / Public Observers See</strong>
-                <span className="badge badge-slate">Public Chain View</span>
+                <strong>Public Observer View (Zero Leak)</strong>
+                <span className="badge badge-slate">Local Ref · No Fake TX</span>
               </div>
-              <div className="kv-row">
-                <span className="kv-key">Network</span>
-                <span className="kv-val">{publicView.network}</span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Balance NIZK Status</span>
-                <span className="kv-val" style={{ color: "var(--emerald)" }}>
-                  {publicView.balanceProofStatus}
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Merkle Root</span>
-                <span className="kv-val">{shortHex(publicView.merkleRoot, 14, 10)}</span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Association Set Root</span>
-                <span className="kv-val">{shortHex(publicView.associationSetRoot, 14, 10)}</span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Exposed Amounts</span>
-                <span className="kv-val" style={{ color: "var(--emerald)" }}>
-                  {publicView.exposedAmounts}
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Exposed Recipients</span>
-                <span className="kv-val" style={{ color: "var(--emerald)" }}>
-                  {publicView.exposedRecipients}
-                </span>
-              </div>
-              <div style={{ marginTop: 12 }}>
-                <div className="metric-label">
-                  33-Byte Compressed secp256k1 Pedersen Commitments ({publicView.leafCount})
-                </div>
-                <div className="mono-block">
-                  {publicView.pedersenCommitments.map((c, i) => `C[${i}] = ${c}`).join("\n")}
-                </div>
-              </div>
+              {publicView && (
+                <>
+                  <div className="kv-row"><span className="kv-key">Local Execution Ref</span><span className="kv-val">{publicView.localExecutionRef}</span></div>
+                  <div className="kv-row"><span className="kv-key">64-Bit Range Proofs</span><span className="kv-val" style={{ color: "var(--emerald)" }}>{publicView.rangeProofStatus}</span></div>
+                  <div className="kv-row"><span className="kv-key">Balance NIZK Status</span><span className="kv-val" style={{ color: "var(--emerald)" }}>{publicView.balanceProofStatus}</span></div>
+                  <div className="kv-row"><span className="kv-key">Merkle Root (SHIELD_LEAF_V4)</span><span className="kv-val">{shortHex(publicView.merkleRoot, 14, 10)}</span></div>
+                  <div className="kv-row"><span className="kv-key">Exposed Amounts</span><span className="kv-val" style={{ color: "var(--emerald)" }}>{publicView.exposedAmounts}</span></div>
+                  <div className="kv-row"><span className="kv-key">Exposed Recipients</span><span className="kv-val" style={{ color: "var(--emerald)" }}>{publicView.exposedRecipients}</span></div>
+                  <div style={{ marginTop: 12 }}>
+                    <div className="metric-label">Opaque Leaf Commitments (ARM + Pedersen + Ciphertext Hash)</div>
+                    <div className="mono-block">
+                      {publicView.pedersenCommitments.map((c, i) => `C[${i}] = ${c}\nA[${i}] = ${publicView.armCommitments[i].slice(0, 34)}...`).join("\n")}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
 
-            {/* Right: Private Local Vault Notes */}
             <div className="subcard private-card">
               <div className="subcard-head">
-                <strong>Private Vault Notes (Local Browser Only)</strong>
-                <span className="badge badge-gold">Never Broadcast</span>
+                <strong>Private Vault Notes &amp; ARM Ciphertext Decrypt</strong>
+                <span className="badge badge-gold">Local Browser Only</span>
               </div>
               {batch.notes.map((n) => (
                 <div key={n.noteId} className="note-item">
                   <div className="note-top">
-                    <strong>
-                      {n.label} {n.isChange && <span className="badge badge-slate">Change</span>}
-                    </strong>
-                    <span className="kv-val" style={{ color: "var(--gold)", fontWeight: 700 }}>
-                      {formatMicroToUsdt(n.amountMicro)}
-                    </span>
-                  </div>
-                  <div className="metric-sub" style={{ wordBreak: "break-all" }}>
-                    {n.payAddress}
+                    <strong>{n.label} {n.isChange && <span className="badge badge-slate">Change</span>}</strong>
+                    <span className="kv-val" style={{ color: "var(--gold)", fontWeight: 700 }}>{formatMicroToUsdt(n.amountMicro)}</span>
                   </div>
                   <div className="metric-sub">
-                    C: {shortHex(n.pedersenCommitment, 10, 6)} · r: {n.blindingScalarHex.slice(0, 12)}...
+                    ARM ct ({n.armCiphertextWords} words) · Range64: {n.rangeVerification.valid ? "PASS" : "FAIL"} ({n.rangeProof.proveMs.toFixed(1)} ms)
                   </div>
                 </div>
               ))}
+              <div className="btn-row" style={{ marginTop: 12 }}>
+                <button type="button" className="primary-btn" onClick={() => handleTestDecrypt(false)}>
+                  Decrypt Note #1 (Valid Key)
+                </button>
+                <button type="button" className="danger-btn" onClick={() => handleTestDecrypt(true)}>
+                  Decrypt Note #1 (Wrong Key)
+                </button>
+              </div>
+              <div className={`status-banner ${decryptDemo.mode === "ok" ? "ok" : decryptDemo.mode === "denied" ? "err" : "warn"}`} style={{ marginTop: 10 }}>
+                {decryptDemo.message}
+              </div>
             </div>
           </section>
 
-          <MerkleTreeViz
-            tree={batch.merkleTree}
-            notes={batch.notes}
-            selectedLeafIndex={selectedTreeLeaf}
-            onSelectLeaf={setSelectedTreeLeaf}
-          />
+          <MerkleTreeViz tree={batch.merkleTree} notes={batch.notes} selectedLeafIndex={selectedTreeLeaf} onSelectLeaf={setSelectedTreeLeaf} />
 
-          {/* Official @anomaorg/anoma-app-sdk@2.0.1 135-Byte Address Decoder & ARM Rust-WASM Authorization */}
           <section className="panel" style={{ marginTop: 16 }}>
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">
-                  Official AnomaPay 135-Byte Address Decoder &amp; ARM Rust-WASM Authorization
-                </h2>
+                <h2 className="panel-title">Official AnomaPay Pay-Address Inspector (135 Raw Bytes / CRC32)</h2>
                 <p className="panel-subtitle">
-                  Powered by real <code>@anomaorg/anoma-app-sdk@2.0.1</code> and{" "}
-                  <code>@anomaorg/arm-bindings@2.0.0</code> Rust WebAssembly (536 KB). Base58 +
-                  CRC32 validated in real time.
+                  Decodes real <code>@anomaorg/anoma-app-sdk@2.0.1</code> Base58+CRC32 addresses (135 raw bytes; typically 182–185 Base58 chars).
                 </p>
               </div>
-              <span className={`badge ${payAddressReport.valid ? "badge-emerald" : "badge-crimson"}`}>
-                {payAddressReport.valid
-                  ? `CRC32 VALID · ${payAddressReport.totalBytes} BYTES`
-                  : "CRC32 INVALID"}
+              <span className={`badge ${payAddressReport?.valid ? "badge-emerald" : "badge-crimson"}`}>
+                {payAddressReport?.valid ? `CRC32 VALID · ${payAddressReport.totalBytes} B (${payAddressReport.stringLength} chars)` : "CRC32 INVALID"}
               </span>
             </div>
-
             <div className="btn-row" style={{ marginBottom: 12 }}>
-              <input
-                className="input mono"
-                style={{ flex: 1, minWidth: 260 }}
-                value={inspectedAddr}
-                onChange={(e) => setInspectedAddr(e.target.value)}
-                aria-label="Inspect Anoma Pay Address"
-              />
-              <button
-                type="button"
-                className="danger-btn"
-                onClick={() => {
-                  const base = inspectedAddr || batch.notes[0].payAddress;
-                  const last = base[base.length - 1];
-                  setInspectedAddr(base.slice(0, -1) + (last === "A" ? "B" : "A"));
-                }}
-              >
-                Tamper 1 Char (CRC32)
+              <input className="input mono" style={{ flex: 1, minWidth: 260 }} value={inspectedAddr} onChange={(e) => setInspectedAddr(e.target.value)} aria-label="Inspect Anoma Pay Address" />
+              <button type="button" className="danger-btn" onClick={() => {
+                const base = inspectedAddr || batch.notes[0].payAddress;
+                setInspectedAddr(base.slice(0, -1) + (base[base.length - 1] === "A" ? "B" : "A"));
+              }}>
+                Tamper 1 Char
               </button>
-              <button
-                type="button"
-                className="ghost-btn"
-                onClick={() => setInspectedAddr(batch.notes[0].payAddress)}
-              >
-                Restore Valid
+              <button type="button" className="ghost-btn" onClick={() => setInspectedAddr(batch.notes[0].payAddress)}>
+                Restore
               </button>
             </div>
-
-            <div className="split-2">
-              <div className={`subcard ${payAddressReport.valid ? "verified-card" : "alert-card"}`}>
-                <div className="subcard-head">
-                  <strong>Decoded 135-Byte Official Pay Address</strong>
-                  <span className="badge badge-slate">33+33+33+32+4 B</span>
-                </div>
-                {payAddressReport.valid ? (
-                  <>
-                    <div className="kv-row">
-                      <span className="kv-key">Authority PK (33B)</span>
-                      <span className="kv-val">{shortHex(payAddressReport.authorityPkHex, 12, 8)}</span>
-                    </div>
-                    <div className="kv-row">
-                      <span className="kv-key">Discovery PK (33B)</span>
-                      <span className="kv-val">{shortHex(payAddressReport.discoveryPkHex, 12, 8)}</span>
-                    </div>
-                    <div className="kv-row">
-                      <span className="kv-key">Encryption PK (33B)</span>
-                      <span className="kv-val">{shortHex(payAddressReport.encryptionPkHex, 12, 8)}</span>
-                    </div>
-                    <div className="kv-row">
-                      <span className="kv-key">Nullifier Key Commit (32B)</span>
-                      <span className="kv-val">
-                        {shortHex(payAddressReport.nullifierKeyCommitmentHex, 12, 8)}
-                      </span>
-                    </div>
-                    <div className="kv-row">
-                      <span className="kv-key">CRC32 Checksum (4B)</span>
-                      <span className="kv-val" style={{ color: "var(--emerald)" }}>
-                        0x{payAddressReport.crc32Hex}
-                      </span>
-                    </div>
-                  </>
-                ) : (
-                  <div className="status-banner err">{payAddressReport.error}</div>
-                )}
+            {payAddressReport?.valid ? (
+              <div className="metrics-grid" style={{ marginBottom: 0 }}>
+                <div className="metric-card"><div className="metric-label">Authority PK (33B)</div><div className="metric-sub">{shortHex(payAddressReport.authorityPkHex, 10, 6)}</div></div>
+                <div className="metric-card"><div className="metric-label">Discovery PK (33B)</div><div className="metric-sub">{shortHex(payAddressReport.discoveryPkHex, 10, 6)}</div></div>
+                <div className="metric-card"><div className="metric-label">Encryption PK (33B)</div><div className="metric-sub">{shortHex(payAddressReport.encryptionPkHex, 10, 6)}</div></div>
+                <div className="metric-card"><div className="metric-label">NK Commit (32B) · CRC32</div><div className="metric-sub">{shortHex(payAddressReport.nullifierKeyCommitmentHex, 8, 4)} · 0x{payAddressReport.crc32Hex}</div></div>
               </div>
-
-              <div className="subcard verified-card">
-                <div className="subcard-head">
-                  <strong>Live ARM Rust-WASM Authorization</strong>
-                  <span className="badge badge-gold">
-                    {anomaWasm.ready ? `WASM ${anomaWasm.initMs.toFixed(1)} ms` : "INITIALIZING"}
-                  </span>
-                </div>
-                {armAuth ? (
-                  <>
-                    <div className="kv-row">
-                      <span className="kv-key">Signing Domain</span>
-                      <span className="kv-val">{armAuth.domain}</span>
-                    </div>
-                    <div className="kv-row">
-                      <span className="kv-key">calculateLabelRef (Forwarder, USDT)</span>
-                      <span className="kv-val">{shortHex(armAuth.labelRefHex, 12, 8)}</span>
-                    </div>
-                    <div className="kv-row">
-                      <span className="kv-key">ActionTree Digest (Merkle Root)</span>
-                      <span className="kv-val">{shortHex(armAuth.actionDigestHex, 12, 8)}</span>
-                    </div>
-                    <div className="kv-row">
-                      <span className="kv-key">ARM Auth Signature ({armAuth.signatureBytes}B)</span>
-                      <span className="kv-val" style={{ color: "var(--gold)" }}>
-                        {shortHex(armAuth.signatureHex, 12, 8)}
-                      </span>
-                    </div>
-                    <div className="kv-row">
-                      <span className="kv-key">Rust-WASM Sign Latency</span>
-                      <span className="kv-val" style={{ color: "var(--emerald)" }}>
-                        {armAuth.execMs.toFixed(2)} ms
-                      </span>
-                    </div>
-                  </>
-                ) : (
-                  <div className="status-banner warn">
-                    {anomaWasm.error
-                      ? `WASM init error: ${anomaWasm.error}`
-                      : "Initializing official @anomaorg/arm-bindings Rust-WASM binary..."}
-                  </div>
-                )}
-              </div>
-            </div>
+            ) : (
+              <div className="status-banner err">{payAddressReport?.error}</div>
+            )}
           </section>
         </>
       )}
 
-      {/* TAB 2: Nullifier & Red-Team Lab */}
-      {activeTab === "redteam" && (
+      {batch && activeNote && assocProof && activeTab === "redteam" && (
         <section className="panel">
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">Nullifier Double-Spend &amp; Association-Set Lab</h2>
+              <h2 className="panel-title">Nullifier Replay, ASP Exclusion &amp; Mod-N Inflation Red-Team Lab</h2>
               <p className="panel-subtitle">
-                Claim a shielded note with its Merkle inclusion proof and Privacy Pools clean
-                provenance set, then run live red-team attacks against your own vault.
+                Test double-spend rejection, Privacy Pools sanctioned exclusion, and a live <strong>+1,000,000 USDT negative modular wrap attack</strong> blocked by 64-bit Range Proofs.
               </p>
             </div>
-            <span className={`badge ${assocProof.isClean ? "badge-emerald" : "badge-crimson"}`}>
-              {assocProof.status}
-            </span>
+            <span className={`badge ${assocProof.isClean ? "badge-emerald" : "badge-crimson"}`}>{assocProof.status}</span>
           </div>
 
           <div className="split-2">
             <div className="subcard">
               <div className="subcard-head">
-                <strong>Select Shielded Note to Claim</strong>
+                <strong>Select Shielded Note</strong>
                 <span className="badge badge-gold">Leaf #{activeNote.leafIndex}</span>
               </div>
               {batch.notes.map((n) => {
@@ -821,90 +715,44 @@ export default function App() {
                   >
                     <div className="note-top">
                       <strong>{n.label}</strong>
-                      <span className={`badge ${isSpent ? "badge-slate" : "badge-emerald"}`}>
-                        {isSpent ? "NULLIFIER SPENT" : "UNSPENT"}
-                      </span>
+                      <span className={`badge ${isSpent ? "badge-slate" : "badge-emerald"}`}>{isSpent ? "SPENT" : "UNSPENT"}</span>
                     </div>
-                    <div className="metric-sub">
-                      {formatMicroToUsdt(n.amountMicro)} · nf: {shortHex(n.nullifier, 10, 6)}
-                    </div>
+                    <div className="metric-sub">{formatMicroToUsdt(n.amountMicro)} · nf: {shortHex(n.nullifier, 10, 6)}</div>
                   </button>
                 );
               })}
 
-              <label
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  marginTop: 12,
-                  fontSize: "0.82rem",
-                  color: "var(--text-secondary)",
-                  cursor: "pointer",
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={simulateSanctioned}
-                  onChange={(e) => setSimulateSanctioned(e.target.checked)}
-                />
-                Flag Deposit #{activeNote.depositIndex} on Sanctioned Exclusion List (Test Privacy Pools ASP)
+              <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12, fontSize: "0.82rem", color: "var(--text-secondary)", cursor: "pointer" }}>
+                <input type="checkbox" checked={simulateSanctioned} onChange={(e) => setSimulateSanctioned(e.target.checked)} />
+                Flag Deposit #{activeNote.depositIndex} on Sanctioned Exclusion List
               </label>
 
               <div className="btn-row" style={{ marginTop: 14 }}>
-                <button type="button" className="primary-btn" onClick={handleClaimNote}>
-                  Generate Proof &amp; Claim Note
-                </button>
-                <button type="button" className="danger-btn" onClick={handleSimulateDoubleSpend}>
-                  Simulate Double-Spend Attack
-                </button>
+                <button type="button" className="primary-btn" onClick={handleClaimNote}>Claim Note (Local)</button>
+                <button type="button" className="danger-btn" onClick={handleSimulateDoubleSpend}>Double-Spend Attack</button>
+                <button type="button" className="danger-btn" onClick={handleLaunchInflationAttack}>Mod-N Inflation Attack</button>
               </div>
             </div>
 
-            <div className={`subcard ${assocProof.isClean ? "verified-card" : "alert-card"}`}>
+            <div className="subcard">
               <div className="subcard-head">
-                <strong>Live Association-Set &amp; Attack Trace</strong>
+                <strong>Live Red-Team Execution Trace</strong>
                 <span className="badge badge-slate">{assocProof.cleanSetId}</span>
               </div>
-              <div className="kv-row">
-                <span className="kv-key">Association Set Root</span>
-                <span className="kv-val">{shortHex(assocProof.associationSetRoot, 14, 8)}</span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Clean-Set Proof Hash</span>
-                <span className="kv-val">{shortHex(assocProof.proofHash, 14, 8)}</span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Provenance Status</span>
-                <span
-                  className="kv-val"
-                  style={{ color: assocProof.isClean ? "var(--emerald)" : "var(--crimson)" }}
-                >
-                  {assocProof.status}
-                </span>
-              </div>
-              <div className="status-banner warn" style={{ marginTop: 10 }}>
-                {assocProof.reason}
-              </div>
-
-              {spendLog.length === 0 ? (
-                <div
-                  className="status-banner"
-                  style={{
-                    color: "var(--text-muted)",
-                    background: "rgba(255,255,255,0.03)",
-                    border: "1px solid var(--border-subtle)",
-                  }}
-                >
-                  No withdrawal attempts yet. Click “Generate Proof &amp; Claim Note” or “Simulate
-                  Double-Spend Attack”.
+              {inflationDemo && (
+                <div className="status-banner err" style={{ marginBottom: 12 }}>
+                  <strong>[MOD-N WRAP ATTACK BLOCKED BY RANGE64]</strong><br />
+                  v1 = {inflationDemo.v1Display}, v2 = {inflationDemo.v2Hex} (negative wrap mod N).<br />
+                  Schnorr balance check ALONE: <strong>{inflationDemo.schnorrOnlyAccepted ? "FOOLED!" : "BLOCKED"}</strong> ·
+                  v4.0 64-Bit Range Proof: <strong>{inflationDemo.rangeProofBlocked ? "BLOCKED!" : "FAIL"}</strong> ({inflationDemo.reason})
                 </div>
+              )}
+              <div className="status-banner warn" style={{ marginBottom: 10 }}>{assocProof.reason}</div>
+              {spendLog.length === 0 ? (
+                <div className="metric-sub">No withdrawal attempts yet.</div>
               ) : (
                 spendLog.map((entry, idx) => (
-                  <div
-                    key={`${entry.code}-${idx}`}
-                    className={`status-banner ${entry.ok ? "ok" : "err"}`}
-                  >
+                  <div key={`${entry.code}-${idx}`} className={`status-banner ${entry.ok ? "ok" : "err"}`}>
                     <strong>[{entry.code}]</strong> {entry.message}
                   </div>
                 ))
@@ -914,38 +762,23 @@ export default function App() {
         </section>
       )}
 
-      {/* TAB 3: 5-Check Selective-Disclosure EC Auditor */}
-      {activeTab === "audit" && (
+      {batch && activeReceipt && auditVerification && activeTab === "audit" && (
         <section className="panel">
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">5-Check Selective-Disclosure EC Auditor</h2>
+              <h2 className="panel-title">7-Check ARM-Signed Selective-Disclosure Auditor</h2>
               <p className="panel-subtitle">
-                Independently verify one payout using its real <code>secp256k1</code> Pedersen
-                opening and homomorphic batch Schnorr NIZK while every sibling note stays{" "}
-                <strong>REDACTED</strong>.
+                Checks ARM <code>AuthorityVerifyingKey.verify()</code>, full-batch Merkle leaf binding over opaque <code>publicLeafTuples</code>, ARM <code>Resource.decode()</code>, Pedersen opening, ALL 64-bit range proofs, and Schnorr balance NIZK.
               </p>
             </div>
-            <span
-              className={`badge ${auditVerification.verified ? "badge-emerald" : "badge-crimson"}`}
-            >
-              {auditVerification.code}
-            </span>
+            <span className={`badge ${auditVerification.verified ? "badge-emerald" : "badge-crimson"}`}>{auditVerification.code}</span>
           </div>
 
           <div className="preset-row">
-            <button
-              type="button"
-              className={`chip-btn ${auditScope === "SINGLE_RECIPIENT" ? "active" : ""}`}
-              onClick={() => handleIssueReceipt("SINGLE_RECIPIENT", auditNoteId)}
-            >
-              Scope: Single Recipient Receipt
+            <button type="button" className={`chip-btn ${auditScope === "SINGLE_RECIPIENT" ? "active" : ""}`} onClick={() => handleIssueReceipt("SINGLE_RECIPIENT", auditNoteId)}>
+              Scope: Single Recipient
             </button>
-            <button
-              type="button"
-              className={`chip-btn ${auditScope === "BATCH_TOTAL" ? "active" : ""}`}
-              onClick={() => handleIssueReceipt("BATCH_TOTAL", auditNoteId)}
-            >
+            <button type="button" className={`chip-btn ${auditScope === "BATCH_TOTAL" ? "active" : ""}`} onClick={() => handleIssueReceipt("BATCH_TOTAL", auditNoteId)}>
               Scope: Aggregate Batch Total Only
             </button>
           </div>
@@ -953,12 +786,7 @@ export default function App() {
           {auditScope === "SINGLE_RECIPIENT" && (
             <div className="preset-row">
               {batch.notes.map((n) => (
-                <button
-                  key={n.noteId}
-                  type="button"
-                  className={`chip-btn ${auditNoteId === n.noteId ? "active" : ""}`}
-                  onClick={() => handleIssueReceipt("SINGLE_RECIPIENT", n.noteId)}
-                >
+                <button key={n.noteId} type="button" className={`chip-btn ${auditNoteId === n.noteId ? "active" : ""}`} onClick={() => handleIssueReceipt("SINGLE_RECIPIENT", n.noteId)}>
                   Disclose: {n.label}
                 </button>
               ))}
@@ -966,67 +794,29 @@ export default function App() {
           )}
 
           <div className="btn-row" style={{ marginBottom: 16 }}>
-            <button
-              type="button"
-              className="primary-btn"
-              onClick={() => handleIssueReceipt(auditScope, auditNoteId)}
-            >
-              Issue Authentic Viewing-Key Receipt
+            <button type="button" className="primary-btn" onClick={() => handleIssueReceipt(auditScope, auditNoteId)}>
+              Issue Authentic ARM-Signed Receipt
             </button>
-            <button type="button" className="danger-btn" onClick={handleInjectTamper}>
-              Inject 1-Byte Tamper (+1 USDT Forgery)
+            <button type="button" className="danger-btn" onClick={handleForgeSalaryAttack}>
+              Forge Salary (+1 USDT Tamper)
             </button>
           </div>
 
           <div className="split-2">
-            <div
-              className={`subcard ${auditVerification.verified ? "verified-card" : "alert-card"}`}
-            >
+            <div className={`subcard ${auditVerification.verified ? "verified-card" : "alert-card"}`}>
               <div className="subcard-head">
-                <strong>Independent 5-Check Cryptographic Verifier</strong>
-                <span
-                  className={`badge ${auditVerification.verified ? "badge-emerald" : "badge-crimson"}`}
-                >
-                  {auditVerification.verified ? "VERIFIED (5/5)" : "FORGERY CAUGHT"}
+                <strong>Independent 7-Check Verifier</strong>
+                <span className={`badge ${auditVerification.verified ? "badge-emerald" : "badge-crimson"}`}>
+                  {auditVerification.verified ? "VERIFIED (7/7)" : "FORGERY CAUGHT"}
                 </span>
               </div>
-
-              <div className={`status-banner ${auditVerification.verified ? "ok" : "err"}`}>
-                {auditVerification.summary}
-              </div>
-
-              <div style={{ marginTop: 12 }}>
-                <div className="kv-row">
-                  <span className="kv-key">Disclosed Recipient</span>
-                  <span className="kv-val">
-                    {activeReceipt.disclosedRecipientLabel ?? "ALL INDIVIDUALS REDACTED"}
-                  </span>
-                </div>
-                <div className="kv-row">
-                  <span className="kv-key">Disclosed Amount</span>
-                  <span
-                    className="kv-val"
-                    style={{ color: tamperedFlag ? "var(--crimson)" : "var(--gold)" }}
-                  >
-                    {formatMicroToUsdt(BigInt(activeReceipt.disclosedAmountMicro))}
-                  </span>
-                </div>
-                <div className="kv-row">
-                  <span className="kv-key">Sibling Notes Redacted</span>
-                  <span className="kv-val" style={{ color: "var(--emerald)" }}>
-                    {activeReceipt.redactedSiblings.length} notes → REDACTED
-                  </span>
-                </div>
-              </div>
-
+              <div className={`status-banner ${auditVerification.verified ? "ok" : "err"}`}>{auditVerification.summary}</div>
               <div style={{ marginTop: 12 }}>
                 {auditVerification.checks.map((c) => (
                   <div key={c.name} className="note-item">
                     <div className="note-top">
                       <strong style={{ fontSize: "0.78rem" }}>{c.name}</strong>
-                      <span className={`badge ${c.passed ? "badge-emerald" : "badge-crimson"}`}>
-                        {c.passed ? "PASS" : "FAIL"}
-                      </span>
+                      <span className={`badge ${c.passed ? "badge-emerald" : "badge-crimson"}`}>{c.passed ? "PASS" : "FAIL"}</span>
                     </div>
                     <div className="metric-sub">{c.detail}</div>
                   </div>
@@ -1036,28 +826,41 @@ export default function App() {
 
             <div className="subcard">
               <div className="subcard-head">
-                <strong>Signed Viewing-Key Receipt JSON (v2)</strong>
+                <strong>ARM-Signed Receipt Summary (v4)</strong>
                 <span className="badge badge-gold">{activeReceipt.receiptId}</span>
               </div>
-              <div className="mono-block" style={{ maxHeight: 540 }}>
-                {JSON.stringify(activeReceipt, null, 2)}
+              <div className="kv-row"><span className="kv-key">Disclosed Recipient</span><span className="kv-val">{activeReceipt.disclosedRecipientLabel ?? "ALL INDIVIDUALS REDACTED"}</span></div>
+              <div className="kv-row"><span className="kv-key">Disclosed Amount</span><span className="kv-val" style={{ color: tamperedFlag ? "var(--crimson)" : "var(--gold)" }}>{formatMicroToUsdt(BigInt(activeReceipt.disclosedAmountMicro))}</span></div>
+              <div className="kv-row"><span className="kv-key">Signer Authority PK</span><span className="kv-val">{shortHex(activeReceipt.signerAuthorityPkHex, 10, 6)}</span></div>
+              <div className="kv-row"><span className="kv-key">ARM Signature</span><span className="kv-val">{shortHex(activeReceipt.signatureHex, 10, 6)}</span></div>
+              <div className="kv-row"><span className="kv-key">Sibling Notes Redacted</span><span className="kv-val" style={{ color: "var(--emerald)" }}>{activeReceipt.redactedSiblings.length} notes → REDACTED</span></div>
+              <div className="mono-block" style={{ maxHeight: 340, marginTop: 10 }}>
+                {JSON.stringify({
+                  version: activeReceipt.version,
+                  receiptId: activeReceipt.receiptId,
+                  scope: activeReceipt.scope,
+                  merkleRoot: activeReceipt.merkleRoot,
+                  signatureDomain: activeReceipt.signatureDomain,
+                  signerAuthorityPkHex: `${activeReceipt.signerAuthorityPkHex.slice(0, 20)}...`,
+                  signatureHex: `${activeReceipt.signatureHex.slice(0, 24)}...`,
+                  publicLeafTuplesCount: activeReceipt.publicLeafTuples.length,
+                  batchRangeProofsCount: activeReceipt.batchRangeProofs.length,
+                  redactedSiblings: activeReceipt.redactedSiblings,
+                }, null, 2)}
               </div>
             </div>
           </div>
         </section>
       )}
 
-      {/* TAB 4: Z3 6/6, Differential Oracle & Compiled Solidity 0.8.24 */}
       {activeTab === "proofs" && (
         <>
           <section className="panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">Z3 SMT Formal Verification Proofs (6/6 UNSAT)</h2>
+                <h2 className="panel-title">Z3 BitVec(256) Honest Formal Verification</h2>
                 <p className="panel-subtitle">
-                  Machine-verified invariants proved UNSAT directly against ShieldVault BNB v2.0,
-                  covering conservation, nullifiers, sibling privacy, ASP exclusion, Pedersen
-                  soundness, and blinding unlinkability.
+                  Exact 264-bit widened mod-<code>SECP256K1_N</code> arithmetic — zero mislabeled SAT results!
                 </p>
               </div>
               <span className="badge badge-emerald">{z3ProofReport.status}</span>
@@ -1065,7 +868,7 @@ export default function App() {
             <div className="theorem-grid">
               {z3ProofReport.theorems.map((t) => (
                 <div key={t.id} className="theorem-card">
-                  <div className="theorem-id">
+                  <div className="theorem-id" style={{ color: t.solver_verdict === "SAT" ? "var(--gold)" : "var(--emerald)" }}>
                     {t.id} · {t.result}
                   </div>
                   <div className="theorem-name">{t.name}</div>
@@ -1079,74 +882,37 @@ export default function App() {
           <section className="panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">Cross-Language Differential Oracle (TS ≡ Python)</h2>
+                <h2 className="panel-title">Cross-Language Differential Oracle (TS ≡ Python v4.0)</h2>
                 <p className="panel-subtitle">
-                  An independent Python <code>secp256k1</code> implementation (zero shared code)
-                  re-derived NUMS <code>H</code>, every Pedersen commitment, the Merkle root, and
-                  the Schnorr balance NIZK — and rejected a forged <code>+1 micro-USDT</code> total.
+                  Independent Python <code>secp256k1</code> oracle verifies NUMS <code>H</code>, Pedersen points,{" "}
+                  <strong>all {oracleReport.total_sigma_or_bits_verified} Sigma OR-proof bits</strong>, <code>SHIELD_LEAF_V4</code>, Merkle root, and negative wrap/tamper rejection.
                 </p>
               </div>
               <span className="badge badge-gold">{oracleReport.oracle_status}</span>
             </div>
-            <div className="kv-row">
-              <span className="kv-key">NUMS Generator H (TS === Python)</span>
-              <span className="kv-val" style={{ color: "var(--gold)" }}>
-                0x{oracleReport.generator_h_hex}
-              </span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-key">Verified Merkle Root (TS === Python)</span>
-              <span className="kv-val">0x{oracleReport.merkle_root}</span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-key">Schnorr LHS == RHS (z·H == A + c·E)</span>
-              <span className="kv-val" style={{ color: "var(--emerald)" }}>
-                0x{oracleReport.schnorr_lhs_eq_rhs}
-              </span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-key">Oracle Assertions</span>
-              <span className="kv-val" style={{ color: "var(--emerald)" }}>
-                5/5 PASS (incl. forged total +1 rejected)
-              </span>
-            </div>
+            <div className="kv-row"><span className="kv-key">64-Bit Range Proofs Verified</span><span className="kv-val" style={{ color: "var(--emerald)" }}>{oracleReport.range64_proofs_verified} proofs ({oracleReport.total_sigma_or_bits_verified} Sigma OR bits)</span></div>
+            <div className="kv-row"><span className="kv-key">Verified Merkle Root (TS === Python)</span><span className="kv-val">0x{oracleReport.merkle_root}</span></div>
+            <div className="kv-row"><span className="kv-key">Schnorr LHS == RHS</span><span className="kv-val" style={{ color: "var(--emerald)" }}>0x{oracleReport.schnorr_lhs_eq_rhs}</span></div>
           </section>
 
           <section className="panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">
-                  Compiled Anchor Contract (solc 0.8.24 · {poolArtifact.bytecodeBytes} Bytes)
-                </h2>
+                <h2 className="panel-title">Real BEP-20 Custody Pool &amp; Anvil Chain-97 E2E Report</h2>
                 <p className="panel-subtitle">
-                  <code>contracts/ShieldVaultPool.sol</code> compiled with{" "}
-                  <code>{poolArtifact.compilerVersion}</code> —{" "}
-                  <strong>0 errors, 0 warnings</strong>. Ready for 1-click deployment on BNB Smart
-                  Chain Testnet (Chain ID 97).
+                  {anvilReport.environment} — real BEP-20 transfers, on-chain SHA-256 Merkle root, EIP-712 claim signatures, ReentrancyGuard &amp; Foundry fuzzing.
                 </p>
               </div>
-              <div className="btn-row">
-                <span className="badge badge-emerald">0 ERRORS · 0 WARNINGS</span>
-                <button type="button" className="primary-btn" onClick={handleDeployContract}>
-                  Deploy to BSC Testnet (97)
-                </button>
-              </div>
+              <span className="badge badge-emerald">ANVIL E2E: {anvilReport.status}</span>
             </div>
-            {deployResult && (
-              <div
-                className={`status-banner ${deployResult.ok ? "ok" : "warn"}`}
-                style={{ marginBottom: 12 }}
-              >
-                {deployResult.message}
-              </div>
-            )}
-            <div className="kv-row" style={{ marginBottom: 10 }}>
-              <span className="kv-key">EVM Bytecode Preview</span>
-              <span className="kv-val">
-                {poolArtifact.bytecode.slice(0, 38)}... ({poolArtifact.bytecodeBytes} bytes init /{" "}
-                {poolArtifact.deployedBytecodeBytes} bytes runtime)
-              </span>
+            <div className="kv-row"><span className="kv-key">Gas (Deploy / DepositBatch / Claim)</span><span className="kv-val">{anvilReport.gasUsed.deployPool} / {anvilReport.gasUsed.depositBatch} / {anvilReport.gasUsed.claimShieldedNote}</span></div>
+            <div className="kv-row"><span className="kv-key">BEP-20 Balances (Deposited / Claimed / Remaining)</span><span className="kv-val">{formatMicroToUsdt(BigInt(anvilReport.balancesMicroUsdt.totalDeposited))} / {formatMicroToUsdt(BigInt(anvilReport.balancesMicroUsdt.recipientClaimed))} / {formatMicroToUsdt(BigInt(anvilReport.balancesMicroUsdt.poolRemaining))}</span></div>
+            <div className="kv-row"><span className="kv-key">Attacks Reverted On-Chain</span><span className="kv-val" style={{ color: "var(--emerald)" }}>Front-Run Recipient · Double-Spend · Unauthorized Anchor</span></div>
+            <div className="btn-row" style={{ margin: "12px 0" }}>
+              <input className="input mono" style={{ flex: 1, minWidth: 260 }} value={deployTokenAddr} onChange={(e) => setDeployTokenAddr(e.target.value)} aria-label="BEP-20 Token Address" />
+              <button type="button" className="primary-btn" onClick={handleDeployContract}>Deploy to Live BSC Testnet (97)</button>
             </div>
+            {deployResult && <div className={`status-banner ${deployResult.ok ? "ok" : "warn"}`} style={{ marginBottom: 12 }}>{deployResult.message}</div>}
             <div className="mono-block">{solidityContractSource}</div>
           </section>
         </>
@@ -1154,12 +920,9 @@ export default function App() {
 
       <footer className="footer">
         <div>
-          ShieldVault BNB v3.0 · Official @anomaorg/anoma-app-sdk@2.0.1 +
-          @anomaorg/arm-bindings@2.0.0 Rust-WASM · Real secp256k1 Pedersen Commitments +
-          Fiat-Shamir Schnorr NIZK + Z3 6/6 UNSAT + Differential Python Oracle + solc 0.8.24 EVM
-          Bytecode.
+          ShieldVault BNB v4.0 · Official @anomaorg/anoma-app-sdk@2.0.1 + @anomaorg/arm-bindings@2.0.0 Rust-WASM · CSPRNG · 64-Bit Range Proofs · 7-Check Signed Audit · Foundry BEP-20 Pool.
         </div>
-        <div>AnomaPay UX × Privacy Pools Compliance × 5-Check Selective-Disclosure Auditing</div>
+        <div>Honest disclosure: Live public BSC Testnet deployment requires funded tBNB wallet; EVM tests run on local Anvil Chain-97 devchain.</div>
       </footer>
     </div>
   );

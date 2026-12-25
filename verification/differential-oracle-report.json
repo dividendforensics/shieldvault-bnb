@@ -1,16 +1,21 @@
 {
-  "oracle_status": "CROSS_LANGUAGE_MATCH (TS === PYTHON SECP256K1)",
-  "batch_id": "BATCH-4023B8E6",
+  "oracle_status": "CROSS_LANGUAGE_MATCH (TS === PYTHON SECP256K1 v4.0)",
+  "batch_id": "BATCH-2E76BC29",
   "notes_verified": 5,
+  "range64_proofs_verified": 5,
+  "total_sigma_or_bits_verified": 320,
   "generator_h_hex": "026b7a1f3691b3427a535b2d9421e1cd75dbaadf02b2a8f9a9162b74c109978fc9",
-  "merkle_root": "4399ce6809a25ce56067e4969e867507ab90b8598b4d89b0e1644b402f1a73b6",
-  "excess_point_hex": "038793de9092c32884b948fc6de0b95ba401d42adee8764276d058f8982397e6c6",
-  "schnorr_lhs_eq_rhs": "027bed7f0742065c707f710eb98229bd8a7e7e48d94014a669c9646bc559c509f6",
+  "merkle_root": "994452b07452e9b71d996a08db291c951b606b8299e9b286ef9e87768a448cb7",
+  "excess_point_hex": "022a2904811be6fe03b74ddb1345670f9053586862a4b3a3b063ee8cd1bfe816a1",
+  "schnorr_lhs_eq_rhs": "03f2a006c9981ef47ed2cdbe8d3f488ffa0825a66b1803be1b1066538d0be660d3",
   "checks": {
     "nums_generator_h_match": true,
     "all_pedersen_commitments_match": true,
-    "merkle_root_match": true,
+    "all_64bit_range_proofs_verified": true,
+    "shield_leaf_v4_and_merkle_root_match": true,
     "schnorr_balance_nizk_verified": true,
-    "forged_total_plus_1_rejected": true
+    "forged_total_plus_1_rejected": true,
+    "tampered_range_proof_scalar_rejected": true,
+    "mod_n_wrap_attack_reproduced_without_range_proof": true
   }
 }

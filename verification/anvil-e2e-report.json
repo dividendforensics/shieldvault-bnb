@@ -1,0 +1,27 @@
+{
+  "status": "PASS",
+  "environment": "Local Anvil Devchain (Chain ID 97 — NOT live public BSC Testnet)",
+  "chainId": 97,
+  "contracts": {
+    "mockBEP20USDT": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+    "shieldVaultPool": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512"
+  },
+  "gasUsed": {
+    "deployPool": "1238771",
+    "depositBatch": "352401",
+    "claimShieldedNote": "126378"
+  },
+  "balancesMicroUsdt": {
+    "totalDeposited": "15000000000",
+    "recipientClaimed": "8500000000",
+    "poolRemaining": "6500000000"
+  },
+  "checks": {
+    "onchainMerkleRootMatched": true,
+    "realBEP20CustodyMoved": true,
+    "frontRunRecipientReverted": true,
+    "doubleSpendReplayReverted": true,
+    "unauthorizedAnchorReverted": true
+  },
+  "merkleRoot": "0x113b12f0db6953816f161196f18f0614b51a6b4b469b071c59f33209b5fbdad8"
+}
