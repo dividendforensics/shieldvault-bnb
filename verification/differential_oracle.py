@@ -115,7 +115,7 @@ def merkle_root(leaves):
         for i in range(0, len(level), 2):
             left = level[i]
             right = level[i + 1] if i + 1 < len(level) else level[i]
-            nxt.append(sha256_hex(f"MERKLE_NODE_V1|{left}|{right}"))
+            nxt.append(hashlib.sha256(bytes.fromhex(left) + bytes.fromhex(right)).hexdigest())
         level = nxt
     return level[0]
 
@@ -248,7 +248,7 @@ def main():
     assert compress(w_excess) == compress(scalar_mul(12345 + 67890, h_pt))
 
     report = {
-        "oracle_status": "CROSS_LANGUAGE_MATCH (TS === PYTHON SECP256K1 v4.0)",
+        "oracle_status": "CROSS_LANGUAGE_MATCH (TS === PYTHON SECP256K1 v4.1)",
         "batch_id": fixture["batchId"],
         "notes_verified": len(fixture["notes"]),
         "range64_proofs_verified": range_checks_passed,
@@ -262,6 +262,7 @@ def main():
             "all_pedersen_commitments_match": True,
             "all_64bit_range_proofs_verified": True,
             "shield_leaf_v4_and_merkle_root_match": True,
+            "binary_sha256_merkle_matches_solidity": True,
             "schnorr_balance_nizk_verified": True,
             "forged_total_plus_1_rejected": True,
             "tampered_range_proof_scalar_rejected": True,

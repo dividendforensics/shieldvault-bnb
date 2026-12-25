@@ -1,12 +1,12 @@
 {
   "version": "4.0.0",
-  "batchId": "BATCH-2E76BC29",
+  "batchId": "BATCH-1829ADA1",
   "poolId": "BNB97-SHIELD-POOL-V4",
   "batchSaltHex": "af732d91b636ea268fcb7b2cb91f7b977599f54e4088d1f0cd9181b47e53c276",
   "totalBudgetMicro": "25000000000",
-  "merkleRoot": "994452b07452e9b71d996a08db291c951b606b8299e9b286ef9e87768a448cb7",
+  "merkleRoot": "56c0d2d71c93f362d3c1561b2050d17d8cc4235a6d490d03df1f239ff0ff454c",
   "operatorAuthorityPkHex": "02e86fa6c58937e75527d86ed84611497462ce0d9b327f2e9101573b15a4a6ee18",
-  "armActionTreeRootHex": "b3ff95b020c315146ca3b9c49c5a12d8be4bf25756e2fa446cb823de979a1c78",
+  "armActionTreeRootHex": "8c14cfd5875cc019c892b916d1a7fb0ad609fb8c192de86b2d7cc5fc5c308fad",
   "armActionVerifiedByWasm": true,
   "notes": [
     {
@@ -15,9 +15,9 @@
       "amountMicro": "8500000000",
       "blindingScalarHex": "1842ac3016f542bc7f9b431ae306cc13343409a592c89f41577c87ef368ac605",
       "pedersenCommitment": "02160442147a45417b0f4edd6d5233d5ebaff29115cf43544e7befceab38dbfe97",
-      "armCommitment": "4dcf814c698d9a50a0fe887bde112a673c636c6eb14c9b22d0eca4f8f957acc8",
-      "armCiphertextHash": "4f9104e8ff6272a28372b148105dc663e6fe93e95b65b53095831fdeef5fe67a",
-      "commitment": "b11dfa5993ff536eddd39812b99de2dcae89b2dcad020589ac5e3ab2f9a304d3",
+      "armCommitment": "4b91ee06249b905d69fe72b194b81528e798d15e535746acfca7a3e839677f8f",
+      "armCiphertextHash": "4d357a1bc46abaa10f86af57dab9209634ab2d5fc56887d26513ba0a94263bb1",
+      "commitment": "483132967f93c993ab4ae94c3eed4ad7b5b4f7bd4427623b9a568f842267c6f6",
       "rangeProofContextHex": "9fa7c8e2e0b3ebdfbdea361d277021f7c28664c93443d0b17cc483e297167883",
       "rangeProof": {
         "bits": 64,
@@ -486,7 +486,7 @@
           "573e7a918b059720c9f8a9dcfae9342a6c50533e1de1df028b3ee41e7d3c48f0"
         ],
         "proofHash": "08776d66a269c87b83644b4f4720decf429e22ff53acece330984c32061e4646",
-        "proveMs": 227.86
+        "proveMs": 129.12
       }
     },
     {
@@ -495,9 +495,9 @@
       "amountMicro": "7250000000",
       "blindingScalarHex": "77fb6c4b354d9bbb72358d118d5eca39e050526967ef85626e41fc2898365056",
       "pedersenCommitment": "02ea416863b68041f184a3aedfbe0e76f0119f950f9348c2909d6c8a64942bc0e2",
-      "armCommitment": "e8bb2e27c14c1bf22a86d31db9136e3f0ee1f5ca219e1edb0ba86e22e9a7a568",
-      "armCiphertextHash": "4a273554a9da84966ca15bca66487bd932e948d0e48bff62b6e5fce7b5c6e792",
-      "commitment": "5c5c56ffe7fec5910bf1682e53bcd72c9a6a1803c8cd729dc80ea90c8d9e26c3",
+      "armCommitment": "066c1feb3a54a7002bd014e144d99fa1a34aeb552a73ff6c63a056bea6930839",
+      "armCiphertextHash": "308dada75e52154a8a44e5889982a86c495f3b8dfb6b9123b5b284223c65d53e",
+      "commitment": "ea6b2334708c81315da6a318052a4001d0e41064afabbff8e9f8a6d19a59d03a",
       "rangeProofContextHex": "f7a1c6e68236089cc3c5762c36d6e92c086bdcd4efa807398143daaa40cef26c",
       "rangeProof": {
         "bits": 64,
@@ -966,7 +966,7 @@
           "19b1269dbf961e2aa3e69851a178de66b48274902a6a7d81f2c189d7b59a2de6"
         ],
         "proofHash": "8c413331a03e9350110d4b101bb8b34842e21990f75886b2315a97d1db752f32",
-        "proveMs": 165.72
+        "proveMs": 90.78
       }
     },
     {
@@ -975,9 +975,9 @@
       "amountMicro": "5400000000",
       "blindingScalarHex": "2a28c24fb309b232537237de9d96395a93a482218cbf4ca72987f06b4ffa18fb",
       "pedersenCommitment": "0312ffbfa5aff62614db31e65d364e353edcc63b5ef3efa8616b3628fe69845ac8",
-      "armCommitment": "c1d29c64f86504adcc799483dc80d8d19c5e99b4fe3be4ffd57fd87f7f430d0f",
-      "armCiphertextHash": "6f662276a21743dcabd0f3b678753a857999c63600eef940c694bf2ca3a9ddbb",
-      "commitment": "7a638f6cf4f3136d6c45ec9fb01bba0fc6bb96677d03d5423d6350491a84c9c9",
+      "armCommitment": "a2954d3ce65550767794eac828bc801bd57e1e1947627059a8e1a7a7347f5a11",
+      "armCiphertextHash": "85c5622b060b8ac5744cccf50f8896166167f2bbe248d17531629ab5c5f49602",
+      "commitment": "ebac51e2620742df4763f2f8177d7f8e5524414ec2893acd8b5b2040412d37bc",
       "rangeProofContextHex": "0586b5e425f8c750c6b2616b894c236715a6f69bba228c94f437d43bec19f81d",
       "rangeProof": {
         "bits": 64,
@@ -1446,7 +1446,7 @@
           "782cb66f466ee56f7d96aa469a2bea40dc0dd69d46fcb6b4c7b552fe4791a558"
         ],
         "proofHash": "7cea6d18167846c52d7053b98c6cd6b8a7ed43c763f975daae3c1ca9a0567bdc",
-        "proveMs": 159.54
+        "proveMs": 104.64
       }
     },
     {
@@ -1455,9 +1455,9 @@
       "amountMicro": "3350000000",
       "blindingScalarHex": "6a86fff7e5071ce62ef4aed01069bc8146d1c3d96dc11f2d4149056c26f22e33",
       "pedersenCommitment": "03e4354cb32bc97a7db824eab34225e001051bacbef2c732e16b5a26aeffd3340e",
-      "armCommitment": "994a4577d5ca3003598b389a5f183d7c63db9a90ecce895fa0f67fa6e09248e3",
-      "armCiphertextHash": "db6985c66f5bc8a1038dc399f59e3f7749da5e595350fe42c84d8704d52d8905",
-      "commitment": "60205bb4974bbce336fe5d560103f063ae233ec8e8fa6f77e94ff871d9e85ad3",
+      "armCommitment": "4f17df5fb536952694d022d86b8237caf5d0826556dabcfafe2ce2957998cb71",
+      "armCiphertextHash": "d0ccfe37c980b1283c0f4ed68fbb326efe39e7849681899948be913eed6dca51",
+      "commitment": "1970aff9c06c466204bdac2f7cfc218026b8e666113ba5f433e5eb51c25caea4",
       "rangeProofContextHex": "8b63d71e244198a3a1f5a736875173bdf434bc4a1d8cdfbcbbd83682343803da",
       "rangeProof": {
         "bits": 64,
@@ -1926,7 +1926,7 @@
           "e01d9bd10fa6b03e60e2759021a8270593bfbc7788babd00522293ecdfeda9b4"
         ],
         "proofHash": "837155bfd9de686de5bf2cdbccfbd10639c3627c7cd31626702324e4de5db9dc",
-        "proveMs": 150.58
+        "proveMs": 86.94
       }
     },
     {
@@ -1935,9 +1935,9 @@
       "amountMicro": "500000000",
       "blindingScalarHex": "98d9e2ac7e94b4f80a852d6b6aeda9ef7915c7559f415743b71de1b8d57d7085",
       "pedersenCommitment": "0287ba6be890da58823ec35b60e70f13e389b0c9bee4e12e9f6fc3c707cc56456d",
-      "armCommitment": "76f32e848e48684ae8ae7e07a5977de61ef9a3b163842fe90bd4443c0b121a39",
-      "armCiphertextHash": "ddabfe678794e58b682de4c92ce733c32baa3cc6209fdb6485e18da85142924d",
-      "commitment": "fa9b7d665fb08d06c05c1a8e044bc132b6b343f2b634bbfa48e41a8bff855378",
+      "armCommitment": "5006249d25bc60a8cb01fbfe8ca336f08c9f0eb06e0241cb8a5df8d6ec479ee0",
+      "armCiphertextHash": "1f6930a0411f732c14ab245fd19a307de63841a48fe1393d7ecbad389d6cdd6d",
+      "commitment": "d6caec56256385ed77924977fa0bc3d3b8dbfa5e182305ffd9d7c6f0e0990280",
       "rangeProofContextHex": "c5be06df17b4612f30c2cbf5c573d478bfdb543d4f78ce8c9d5b05e73720b897",
       "rangeProof": {
         "bits": 64,
@@ -2406,7 +2406,7 @@
           "f19322ebff4345950e54b179b078f8f3a9a85cd0ea723d060d0fd53ac39d04c4"
         ],
         "proofHash": "5a1660f6e184a2cc8cdb483950a96cc00beb1d8d7b3399f76a632d52ab2146a2",
-        "proveMs": 165.08
+        "proveMs": 85.42
       }
     }
   ],
@@ -2417,11 +2417,11 @@
     "generatorH": "026b7a1f3691b3427a535b2d9421e1cd75dbaadf02b2a8f9a9162b74c109978fc9",
     "commitmentSumHex": "0320ff78b088f2705fc6d7caf0706349bf5c9236ceaec2d1cc12d0cee03ce0aa08",
     "excessPointHex": "022a2904811be6fe03b74ddb1345670f9053586862a4b3a3b063ee8cd1bfe816a1",
-    "announcementAHex": "02262ab9d427dc7d19eb89f1ebc018367d0063f58759b2e4d40cc5be402ff92f67",
-    "challengeCHex": "e89f288d960761f6a617ad7b2671f23c83740a799ad4e330ef4395b413454110",
-    "responseZHex": "91729dcaf82d31b3430d11583ab1e967caf23030d5843b5c6cc6a496dd5294d8",
-    "proofHash": "6de6ab4cf71bda9028008e081452bbc86c38b264d0cc0e33c6bdf1ae81de3091",
-    "proveMs": 3.56
+    "announcementAHex": "0252ab51675e398cb9eb80cb6f9c2ab5822239825dd793988ac9b05f261ace36ba",
+    "challengeCHex": "2e623c4e59134815bbc5a6a821181a705fe986652aff300a731ce934ba973d96",
+    "responseZHex": "184e8a23c4c1cf750a86f2d72b1b1863822b88074ee5d2c12d7165abf012a5e4",
+    "proofHash": "dfce759e4346f31af076c7720bd8e39454fe857aa887f4df3ac79da652488cd0",
+    "proveMs": 5.08
   },
-  "receiptSignatureHex": "1c6452f0c6a16603e85bac6f10bbfab81c03fa2dbdeae57c4f2c13e98b16b4aa512fa8eb7b8bcfd2538300d0fb36bfd21077903cee57e4ced284c5d1bbe97a76"
+  "receiptSignatureHex": "9fb76e0083f0d6da8e1997a0eddfa3c6af1fa7fee1097fc6b59023ad4082fb5f6d3aec939033988b68746dee012ec5f7db227076385a4dcc2905ade2a85b485c"
 }

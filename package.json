@@ -1,6 +1,6 @@
 {
   "name": "shieldvault-bnb",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "private": true,
   "description": "ShieldVault BNB — Confidential Multi-Recipient Payroll, AnomaPay Pay-Addresses & Selective-Disclosure Audit Workbench for BNB Chain",
   "type": "module",

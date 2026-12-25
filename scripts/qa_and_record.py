@@ -38,10 +38,10 @@ for d in (SHOT_DIR, VIDEO_DIR, WORK_DIR):
 NARRATION_CHAPTERS = [
     (
         "c1_intro",
-        "Welcome to ShieldVault BNB version four, built for the BNB Chain Privacy Hackathon AnomaPay track. "
+        "Welcome to ShieldVault BNB version four point one, built for the BNB Chain Privacy Hackathon AnomaPay track. "
         "It executes the full official AnomaPay SDK two-zero-one and Rust WebAssembly bindings live in the browser, "
         "with CSPRNG keys and zero fake transaction hashes.",
-        "01  OVERVIEW  |  ShieldVault BNB v4.0 · Full ARM Rust-WASM 2.0.0",
+        "01  OVERVIEW  |  ShieldVault BNB v4.1 · Full ARM Rust-WASM 2.0.0",
     ),
     (
         "c2_shield",
@@ -67,9 +67,9 @@ NARRATION_CHAPTERS = [
     (
         "c5_proofs",
         "Finally, Z3 proves four UNSAT safety theorems and two SAT concrete witnesses using exact widened bitvectors. "
-        "An independent Python oracle matches TypeScript across all three-hundred-twenty Sigma OR bits. "
-        "And our Solidity pool passes eight Foundry tests with ten thousand fuzz runs plus local Anvil Chain-97 BEP-20 custody.",
-        "05  Z3 · 320-BIT ORACLE · FOUNDRY  |  Anvil Chain-97 BEP-20 Pool",
+        "An independent Python oracle matches TypeScript across all three-hundred-twenty Sigma OR bits and raw binary SHA-256 Merkle roots. "
+        "And our hardened Solidity pool passes eleven Foundry tests with ten thousand fuzz runs plus six on-chain attacks reverted on local Anvil Chain-97.",
+        "05  Z3 · 320-BIT ORACLE · FOUNDRY 11/11  |  Hardened Chain-97 Pool",
     ),
 ]
 
@@ -254,9 +254,10 @@ async def capture_qa_and_video(audio_info):
         body_t4 = await page_qa.inner_text("body")
         body_t4_up = body_t4.upper()
         assert "4 UNSAT SAFETY PROOFS + 2 SAT CONCRETE WITNESSES" in body_t4_up, "Expected honest Z3 status!"
-        assert "CROSS_LANGUAGE_MATCH (TS === PYTHON SECP256K1 V4.0)" in body_t4_up, "Expected v4.0 oracle match!"
+        assert "CROSS_LANGUAGE_MATCH (TS === PYTHON SECP256K1 V4.1)" in body_t4_up, "Expected v4.1 oracle match!"
         assert "320 SIGMA OR BITS" in body_t4_up, "Expected 320 Sigma OR bits!"
         assert "ANVIL E2E: PASS" in body_t4_up, "Expected ANVIL E2E: PASS!"
+        assert "NO GROTH16/RISC0 VERIFIER ON-CHAIN YET" in body_t4_up, "Expected explicit off-chain ZK disclosure!"
         await check_geometry(page_qa, "desktop-tab4", geom_desktop)
         if not QA_ONLY:
             await page_qa.evaluate("window.scrollTo(0, 400)")

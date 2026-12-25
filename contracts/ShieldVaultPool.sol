@@ -9,20 +9,24 @@ interface IBEP20Minimal {
 
 /**
  * @title ShieldVaultPool
- * @notice Real BEP-20 custody pool for ShieldVault BNB v4.0 featuring:
- *         1. Real BEP-20 USDT deposit/withdrawal custody with balance-delta verification.
- *         2. On-chain binary SHA-256 Merkle root computation (EVM precompile 0x02).
- *         3. On-chain Merkle inclusion proof + Privacy Pools Association-Set proof checks.
+ * @notice Real BEP-20 custody pool for ShieldVault BNB v4.1 featuring:
+ *         1. Real BEP-20 USDT deposit/withdrawal custody with balance-delta verification,
+ *            onlyOperator batch deposits, duplicate-root rejection, and per-batch rootBalance cap.
+ *         2. On-chain binary SHA-256 Merkle root computation (EVM precompile 0x02),
+ *            identical byte-for-byte to TypeScript and Python (sha256(left || right)).
+ *         3. On-chain Merkle inclusion proof + strict active Privacy Pools Association-Set root
+ *            (updating associationSetRoot immediately revokes prior roots against sanction replay).
  *         4. On-chain EIP-712 claimAuthority signature verification bound directly to the
  *            shielded leaf (prevents permissionless nullifier griefing & recipient front-running).
- *         5. Strict ReentrancyGuard & onlyOperator receipt/association governance.
+ *         5. Strict ReentrancyGuard & onlyOperator receipt/deposit/association governance.
  *
  *         Honest cryptographic scope note:
  *         - Full secp256k1 64-bit Chaum-Pedersen range proofs, Schnorr balance conservation,
  *           and Anoma ARM Rust-WASM Resource/Ciphertext/ActionTree checks are executed
  *           off-chain (verified by TS === Python differential oracle).
- *         - On-chain payout amounts are bounded by poolBalance and authorized by EIP-712
- *           claimAuthority bound inside each committed leaf (no Groth16/RISC0 verifier on-chain yet).
+ *         - On-chain payout amounts are bounded by both poolBalance and per-batch rootBalance[rootUsed],
+ *           and authorized by EIP-712 claimAuthority bound inside each committed leaf
+ *           (no Groth16/RISC0 verifier on-chain yet).
  */
 contract ShieldVaultPool {
     error Unauthorized();
@@ -30,6 +34,7 @@ contract ShieldVaultPool {
     error InvalidAmount();
     error InvalidLeaves();
     error InvalidMerkleRoot();
+    error DuplicateMerkleRoot();
     error InvalidMerkleProof();
     error InvalidAssociationSet();
     error InvalidAssociationProof();
@@ -37,6 +42,7 @@ contract ShieldVaultPool {
     error InvalidRecipient();
     error InvalidClaimSignature();
     error InsufficientPoolBalance();
+    error InsufficientRootBalance();
     error NullifierAlreadySpent(bytes32 nullifier);
     error ReceiptAlreadyAnchored(bytes32 receiptHash);
     error TransferFailed();
@@ -69,7 +75,7 @@ contract ShieldVaultPool {
     uint256 private _locked = 1;
 
     mapping(bytes32 => bool) public knownRoots;
-    mapping(bytes32 => bool) public knownAssociationRoots;
+    mapping(bytes32 => uint256) public rootBalance;
     mapping(bytes32 => bool) public nullifiers;
     mapping(bytes32 => bool) public anchoredReceipts;
     mapping(bytes32 => bytes32) public rootToBalanceProofHash;
@@ -165,6 +171,7 @@ contract ShieldVaultPool {
     }
 
     /// @notice Deposits REAL BEP-20 tokens into the shielded pool and computes the Merkle root on-chain.
+    ///         Restricted to poolOperator to prevent permissionless root/ASP injection & pool draining.
     function depositBatch(
         bytes32[] calldata leaves,
         bytes32 newAssociationRoot,
@@ -172,7 +179,7 @@ contract ShieldVaultPool {
         bytes32 rangeProofsHash,
         bytes32 armActionTreeRoot,
         uint256 totalAmount
-    ) external nonReentrant returns (bytes32 computedRoot) {
+    ) external onlyOperator nonReentrant returns (bytes32 computedRoot) {
         if (leaves.length == 0 || leaves.length > 64) revert InvalidLeaves();
         if (totalAmount == 0 || totalAmount > type(uint64).max) revert InvalidAmount();
         if (newAssociationRoot == bytes32(0)) revert InvalidAssociationSet();
@@ -190,6 +197,7 @@ contract ShieldVaultPool {
             memLeaves[i] = leaves[i];
         }
         computedRoot = computeMerkleRoot(memLeaves);
+        if (knownRoots[computedRoot]) revert DuplicateMerkleRoot();
 
         // Safe BEP-20 pull with exact balance-delta verification (rejects fee-on-transfer/fake returns)
         uint256 beforeBal = token.balanceOf(address(this));
@@ -208,7 +216,7 @@ contract ShieldVaultPool {
         totalDeposited += totalAmount;
 
         knownRoots[computedRoot] = true;
-        knownAssociationRoots[newAssociationRoot] = true;
+        rootBalance[computedRoot] = totalAmount;
         rootToBalanceProofHash[computedRoot] = balanceProofHash;
         rootToRangeProofsHash[computedRoot] = rangeProofsHash;
         rootToArmActionRoot[computedRoot] = armActionTreeRoot;
@@ -224,14 +232,14 @@ contract ShieldVaultPool {
         );
     }
 
-    /// @notice Updates the clean-provenance Privacy Pools association-set root.
+    /// @notice Updates the active clean-provenance Privacy Pools association-set root.
+    ///         Replaces the active root so prior pre-sanction roots cannot be replayed.
     function updateAssociationSetRoot(
         bytes32 newAssociationSetRoot,
         string calldata cleanSetId
     ) external onlyOperator {
         if (newAssociationSetRoot == bytes32(0)) revert InvalidAssociationSet();
         associationSetRoot = newAssociationSetRoot;
-        knownAssociationRoots[newAssociationSetRoot] = true;
         emit AssociationSetUpdated(newAssociationSetRoot, cleanSetId);
     }
 
@@ -260,9 +268,10 @@ contract ShieldVaultPool {
         if (recipient == address(0)) revert InvalidRecipient();
         if (claimAuthority == address(0)) revert InvalidClaimSignature();
         if (nullifiers[nullifier]) revert NullifierAlreadySpent(nullifier);
-        if (amount == 0 || amount > poolBalance) revert InsufficientPoolBalance();
         if (!knownRoots[rootUsed]) revert InvalidMerkleRoot();
-        if (!knownAssociationRoots[assocRootUsed]) revert InvalidAssociationSet();
+        if (assocRootUsed != associationSetRoot) revert InvalidAssociationSet();
+        if (amount == 0 || amount > poolBalance) revert InsufficientPoolBalance();
+        if (amount > rootBalance[rootUsed]) revert InsufficientRootBalance();
 
         // Bind claimAuthority cryptographically inside the deposited leaf
         bytes32 boundLeaf = sha256(abi.encodePacked(noteCommitment, claimAuthority));
@@ -288,6 +297,7 @@ contract ShieldVaultPool {
 
         // Effects before interaction
         nullifiers[nullifier] = true;
+        rootBalance[rootUsed] -= amount;
         poolBalance -= amount;
         totalClaimed += amount;
 

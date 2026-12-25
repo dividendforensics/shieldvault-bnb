@@ -28,6 +28,7 @@ import {
   createRandomUserKeyring,
   deriveDeterministicTestKeyring,
   generateOfficialPayAddress,
+  hexToBytes,
   isAnomaWasmReady,
   isOfficialPayAddressValid,
   signAuditReceiptWithArm,
@@ -36,7 +37,7 @@ import {
   type AnomaParametersPreview,
   type ArmActionAuthResult,
 } from "./anomaAdapter";
-import { sha256 } from "./sha256";
+import { sha256, sha256Bytes } from "./sha256";
 import {
   MAX_UINT64,
   deriveBlindingScalar,
@@ -55,7 +56,7 @@ import {
 } from "./zkPedersen";
 
 export const MICRO_PER_USDT = 1_000_000n;
-export const SHIELD_ENGINE_VERSION = "4.0.0";
+export const SHIELD_ENGINE_VERSION = "4.1.0";
 
 export interface RecipientDraft {
   id: string;
@@ -252,28 +253,6 @@ export interface PublicObserverView {
   exposedRecipients: "HIDDEN (0 leaked)";
 }
 
-// Per-draft CSPRNG keyring cache so PayAddress stays stable while editing unrelated fields
-const draftKeyringCache = new Map<string, UserKeyring>();
-
-export function getOrCreateDraftWallet(
-  cacheKey: string,
-  deterministicSeedTag?: string
-): { payAddress: string; keyring: UserKeyring } {
-  const existing = draftKeyringCache.get(cacheKey);
-  if (existing && !deterministicSeedTag) {
-    const derived = generateOfficialPayAddress(undefined);
-    void derived;
-  }
-  if (deterministicSeedTag) {
-    const res = generateOfficialPayAddress(deterministicSeedTag);
-    draftKeyringCache.set(cacheKey, res.keyring);
-    return { payAddress: res.payAddress, keyring: res.keyring };
-  }
-  const fresh = generateOfficialPayAddress(undefined);
-  draftKeyringCache.set(cacheKey, fresh.keyring);
-  return { payAddress: fresh.payAddress, keyring: fresh.keyring };
-}
-
 export function encodePayAddress(deterministicTestSeed?: string): string {
   return generateOfficialPayAddress(deterministicTestSeed).payAddress;
 }
@@ -308,7 +287,16 @@ export function formatMicroToUsdt(micro: bigint): string {
 }
 
 export function hashPair(left: string, right: string): string {
-  return sha256(`MERKLE_NODE_V1|${left}|${right}`);
+  // Exact 64-byte raw binary SHA-256 concatenation matching Solidity sha256(abi.encodePacked(left, right))
+  const leftBytes = hexToBytes(left);
+  const rightBytes = hexToBytes(right);
+  if (leftBytes.length !== 32 || rightBytes.length !== 32) {
+    throw new Error(`Merkle node inputs must be 32-byte hex digests (got ${leftBytes.length}, ${rightBytes.length}).`);
+  }
+  const combined = new Uint8Array(64);
+  combined.set(leftBytes, 0);
+  combined.set(rightBytes, 32);
+  return sha256Bytes(combined);
 }
 
 export function buildMerkleTree(leaves: string[]): MerkleTree {
@@ -812,6 +800,7 @@ function serializeReceiptForSigning(
     scope: receipt.scope,
     merkleRoot: receipt.merkleRoot,
     associationSetRoot: receipt.associationSetRoot,
+    issuedAtIso: receipt.issuedAtIso,
     viewingKeyHash: receipt.viewingKeyHash,
     disclosedNoteId: receipt.disclosedNoteId,
     disclosedLeafIndex: receipt.disclosedLeafIndex,

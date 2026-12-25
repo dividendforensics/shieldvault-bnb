@@ -762,6 +762,13 @@ export function verifyRange64(
       return fail(RANGE_PROOF_BITS, false, "Weighted bit commitment sum != target commitment C.");
     }
 
+    const expectedProofHash = sha256(
+      `RANGE_PROOF_HASH_V4|${normC}|${normCtx}|${proof.bitCommitmentsHex.map((h) => h.toLowerCase()).join(",")}|${proof.e0Hex.map((h) => h.toLowerCase()).join(",")}|${proof.z0Hex.map((h) => h.toLowerCase()).join(",")}|${proof.z1Hex.map((h) => h.toLowerCase()).join(",")}`
+    );
+    if ((proof.proofHash || "").toLowerCase() !== expectedProofHash) {
+      return fail(RANGE_PROOF_BITS, true, "Range proof transcript proofHash mismatch.");
+    }
+
     return {
       valid: true,
       bitsChecked: RANGE_PROOF_BITS,
@@ -922,7 +929,22 @@ export function verifyBalanceConservation(
 
     const lhsHex = compressPoint(fromJacobian(jScalarMulFixed(z, H_TABLE)));
     const rhsHex = compressPoint(fromJacobian(jAdd(toJacobian(announcementPt), jScalarMul(c, excessJ))));
-    const valid = lhsHex === rhsHex;
+    if (lhsHex !== rhsHex) {
+      return fail(
+        lhsHex,
+        rhsHex,
+        "Elliptic-curve Schnorr balance verification FAILED (forged response or broken conservation)."
+      );
+    }
+
+    const expectedProofHash = sha256(
+      `PEDERSEN_NIZK_HASH_V1|${excessHex}|${proof.announcementAHex.toLowerCase()}|${cHex}|${proof.responseZHex.toLowerCase()}`
+    );
+    if ((proof.proofHash || "").toLowerCase() !== expectedProofHash) {
+      return fail(lhsHex, rhsHex, "Balance proof transcript proofHash mismatch.");
+    }
+
+    const valid = true;
     const verifyMs = Math.max(0.01, Number((nowMs() - t0).toFixed(2)));
 
     return {
@@ -931,9 +953,7 @@ export function verifyBalanceConservation(
       equation: "z·H == A + c·(sum(C_i) - V_total·G)",
       lhsHex,
       rhsHex,
-      reason: valid
-        ? "Homomorphic balance equation holds on secp256k1 with 0 individual amounts disclosed."
-        : "Elliptic-curve Schnorr balance verification FAILED (forged response or broken conservation).",
+      reason: "Homomorphic balance equation holds on secp256k1 with 0 individual amounts disclosed.",
     };
   } catch (err) {
     return fail("", "", err instanceof Error ? err.message : "Invalid curve point or proof encoding.");

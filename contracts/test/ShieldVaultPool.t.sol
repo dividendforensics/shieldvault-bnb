@@ -16,20 +16,57 @@ interface Vm {
 contract ReentrantToken is MockBEP20USDT {
     ShieldVaultPool public target;
     bool public triedReenter;
+    bytes4 public lastRevertSelector;
 
-    function setTarget(ShieldVaultPool pool) external {
+    bytes32 private rNote;
+    bytes32 private rNf;
+    address private rAuth;
+    address private rTo;
+    uint256 private rAmt;
+    bytes32 private rRoot;
+    uint8 private rV;
+    bytes32 private rR;
+    bytes32 private rS;
+
+    function configureAttack(
+        ShieldVaultPool pool,
+        bytes32 note,
+        bytes32 nf,
+        address auth,
+        address to,
+        uint256 amt,
+        bytes32 root,
+        uint8 v,
+        bytes32 r,
+        bytes32 s
+    ) external {
         target = pool;
+        rNote = note;
+        rNf = nf;
+        rAuth = auth;
+        rTo = to;
+        rAmt = amt;
+        rRoot = root;
+        rV = v;
+        rR = r;
+        rS = s;
     }
 
     function transfer(address to, uint256 amount) external override returns (bool) {
         if (!triedReenter && address(target) != address(0)) {
             triedReenter = true;
-            // Attempt unauthorized reentrant call back into depositBatch
-            bytes32[] memory dummy = new bytes32[](1);
-            dummy[0] = bytes32(uint256(1));
-            try target.depositBatch(dummy, bytes32(uint256(2)), bytes32(uint256(3)), bytes32(uint256(4)), bytes32(uint256(5)), 1) {
+            bytes32[] memory emptyProof = new bytes32[](0);
+            try target.claimShieldedNote(rNote, rNf, rAuth, rTo, rAmt, rRoot, emptyProof, 0, rRoot, emptyProof, 0, rV, rR, rS) {
                 revert("Reentrancy succeeded!");
-            } catch {}
+            } catch (bytes memory reason) {
+                if (reason.length >= 4) {
+                    bytes4 sel;
+                    assembly {
+                        sel := mload(add(reason, 32))
+                    }
+                    lastRevertSelector = sel;
+                }
+            }
         }
         return _transfer(msg.sender, to, amount);
     }
@@ -179,10 +216,55 @@ contract ShieldVaultPoolTest {
         require(pool.anchoredReceipts(realReceipt), "Receipt not anchored");
     }
 
+    function testUnauthorizedDepositBatchReverts() public {
+        bytes32 evilLeaf = sha256(abi.encodePacked(sha256("evil-note"), attacker));
+        bytes32[] memory leaves = new bytes32[](1);
+        leaves[0] = evilLeaf;
+        usdt.mint(attacker, 1);
+        vm.prank(attacker);
+        usdt.approve(address(pool), 1);
+
+        vm.prank(attacker);
+        vm.expectRevert(ShieldVaultPool.Unauthorized.selector);
+        pool.depositBatch(leaves, evilLeaf, balProof, rangeProof, armRoot, 1);
+    }
+
+    function testCrossBatchRootBalanceIsolation() public {
+        // Batch A: 15,000 tUSDT
+        _depositTwo();
+
+        // Batch B: 1,000 tUSDT with distinct leaf
+        bytes32 noteB = sha256("note-batch-b");
+        bytes32 nfB = sha256("nf-batch-b");
+        bytes32 leafB = sha256(abi.encodePacked(noteB, auth0));
+        bytes32[] memory leavesB = new bytes32[](1);
+        leavesB[0] = leafB;
+        bytes32 rootB = pool.depositBatch(leavesB, leafB, balProof, rangeProof, armRoot, 1_000_000_000);
+
+        // Valid EIP-712 signature tries to claim 2,000 tUSDT (> rootBalance[rootB]=1,000, <= poolBalance=16,000)
+        bytes32[] memory emptyProof = new bytes32[](0);
+        (uint8 v, bytes32 r, bytes32 s) = _signClaim(CLAIM_SK_0, noteB, nfB, recipient, 2_000_000_000, rootB, rootB);
+        vm.expectRevert(ShieldVaultPool.InsufficientRootBalance.selector);
+        pool.claimShieldedNote(noteB, nfB, auth0, recipient, 2_000_000_000, rootB, emptyProof, 0, rootB, emptyProof, 0, v, r, s);
+    }
+
+    function testRevokedAssociationRootReverts() public {
+        (bytes32 root, , bytes32 leaf1) = _depositTwo();
+
+        // Operator sanctions leaf0 by publishing a new association root containing ONLY leaf1
+        pool.updateAssociationSetRoot(leaf1, "ASP-POST-SANCTION");
+
+        bytes32[] memory merkleProof = new bytes32[](1);
+        merkleProof[0] = leaf1;
+        // Attacker attempts to replay the pre-sanction root as assocRootUsed
+        (uint8 v, bytes32 r, bytes32 s) = _signClaim(CLAIM_SK_0, note0, nf0, recipient, 8_500_000_000, root, root);
+        vm.expectRevert(ShieldVaultPool.InvalidAssociationSet.selector);
+        pool.claimShieldedNote(note0, nf0, auth0, recipient, 8_500_000_000, root, merkleProof, 0, root, merkleProof, 0, v, r, s);
+    }
+
     function testReentrancyGuardBlocksCallback() public {
         ReentrantToken rt = new ReentrantToken();
         ShieldVaultPool rPool = new ShieldVaultPool(address(rt));
-        rt.setTarget(rPool);
         rt.mint(address(this), 10_000_000);
         rt.approve(address(rPool), type(uint256).max);
 
@@ -196,8 +278,10 @@ contract ShieldVaultPoolTest {
         );
         bytes32 digest = keccak256(abi.encodePacked("\x19\x01", rPool.domainSeparator(), structHash));
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(CLAIM_SK_0, digest);
+        rt.configureAttack(rPool, note0, nf0, auth0, recipient, 5_000_000, root, v, r, s);
         rPool.claimShieldedNote(note0, nf0, auth0, recipient, 5_000_000, root, proof, 0, root, proof, 0, v, r, s);
         require(rt.triedReenter(), "Reentrancy test did not trigger");
+        require(rt.lastRevertSelector() == ShieldVaultPool.Reentrancy.selector, "Expected exact Reentrancy selector");
         require(rPool.poolBalance() == 5_000_000, "Reentrancy corrupted pool balance");
     }
 

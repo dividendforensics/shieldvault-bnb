@@ -1,4 +1,4 @@
-name: ShieldVault BNB v4.0 CI
+name: ShieldVault BNB v4.1 CI
 
 on:
   push:

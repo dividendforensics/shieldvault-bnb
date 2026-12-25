@@ -3,7 +3,7 @@
  *
  * Uses the real @anomaorg/anoma-app-sdk and @anomaorg/arm-bindings Rust-WASM module:
  * - CSPRNG createUserKeyring() by default (zero public-name key derivation!)
- * - 135-byte raw (184-char Base58 + CRC32) Anoma Pay Address codec
+ * - 135-byte raw (~184-char, typically 182-185 chars Base58 + CRC32) Anoma Pay Address codec
  * - Real ARM Resource.create(), resource.commitment(), resource.nullifier(), resource.encode()/decode()
  * - Real ARM Ciphertext.encrypt() / Ciphertext.decrypt() (rejects wrong key cryptographically!)
  * - Real ARM ActionTree, tree.root(), tree.toWitness() (Permit2 witness)
@@ -230,7 +230,7 @@ export function deriveDeterministicTestKeyring(seedTag: string): UserKeyring {
 }
 
 /**
- * Encodes an authentic 135-byte raw (184-char Base58 + CRC32) Anoma Pay Address.
+ * Encodes an authentic 135-byte raw (~184-char, typically 182-185 chars Base58 + CRC32) Anoma Pay Address.
  * Uses CSPRNG by default; pass explicit `deterministicTestSeed` ONLY in tests/oracles.
  */
 export function generateOfficialPayAddress(deterministicTestSeed?: string): {

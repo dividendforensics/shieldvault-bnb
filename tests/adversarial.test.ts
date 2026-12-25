@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -10,6 +11,7 @@ import {
 import {
   createShieldedBatch,
   encodePayAddress,
+  hashPair,
   issueSelectiveDisclosureReceipt,
   parseUsdtToMicro,
   verifySelectiveDisclosureReceipt,
@@ -180,5 +182,50 @@ describe("Adversarial Hostile Red-Team Suite (v4.0 — Blocks ALL Prior Audit Ex
     expect(b1.merkleTree.root).not.toBe(b2.merkleTree.root);
     // Avoid unused import warning for modN
     expect(modN(1n)).toBe(1n);
+  });
+
+  it("7. Blocks tampered issuedAtIso on signed receipt and tampered proofHash on Range64 / Balance NIZK", () => {
+    const batch = createShieldedBatch({
+      title: "Hash Binding Test",
+      totalBudgetMicro: parseUsdtToMicro("5000"),
+      recipients: [
+        { label: "Alice", role: "Dev", amountMicro: parseUsdtToMicro("5000"), payAddress: encodePayAddress() },
+      ],
+    });
+    const receipt = issueSelectiveDisclosureReceipt(batch, batch.notes[0].noteId, "SINGLE_RECIPIENT");
+    expect(verifySelectiveDisclosureReceipt(receipt, batch.merkleTree.root, batch.operatorAuthorityPkHex).verified).toBe(true);
+
+    // Tamper issuedAtIso -> ARM signature check MUST fail!
+    const badTime = structuredClone(receipt);
+    badTime.issuedAtIso = "2099-01-01T00:00:00.000Z";
+    const badTimeRes = verifySelectiveDisclosureReceipt(badTime, batch.merkleTree.root, batch.operatorAuthorityPkHex);
+    expect(badTimeRes.verified).toBe(false);
+    expect(badTimeRes.checks[1].passed).toBe(false);
+
+    // Tamper Range64 proofHash -> verifyRange64 MUST fail!
+    const badRp = structuredClone(batch.notes[0].rangeProof);
+    badRp.proofHash = "00".repeat(32);
+    expect(verifyRange64(batch.notes[0].pedersenCommitment, badRp, batch.notes[0].rangeProofContextHex).valid).toBe(false);
+
+    // Tamper Balance NIZK proofHash -> verifyBalanceConservation MUST fail!
+    const badBal = structuredClone(batch.balanceProof);
+    badBal.proofHash = "ff".repeat(32);
+    expect(
+      verifyBalanceConservation(
+        batch.notes.map((n) => n.pedersenCommitment),
+        batch.totalBudgetMicro,
+        batch.merkleTree.root,
+        badBal
+      ).valid
+    ).toBe(false);
+  });
+
+  it("8. Uses exact 64-byte raw binary SHA-256 Merkle pair hash matching Solidity abi.encodePacked", () => {
+    const left = "ab".repeat(32);
+    const right = "cd".repeat(32);
+    const expectedSolidityHash = createHash("sha256")
+      .update(Buffer.concat([Buffer.from(left, "hex"), Buffer.from(right, "hex")]))
+      .digest("hex");
+    expect(hashPair(left, right)).toBe(expectedSolidityHash);
   });
 });

@@ -398,7 +398,7 @@ export default function App() {
           <img src="./vault-logo.png" alt="ShieldVault BNB Logo" className="brand-logo" />
           <div>
             <div className="brand-name">
-              ShieldVault BNB v4.0
+              ShieldVault BNB v4.1
               <span className="brand-tag">AnomaPay SDK 2.0.1</span>
             </div>
             <div className="brand-sub">
@@ -882,10 +882,10 @@ export default function App() {
           <section className="panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">Cross-Language Differential Oracle (TS ≡ Python v4.0)</h2>
+                <h2 className="panel-title">Cross-Language Differential Oracle (TS ≡ Python v4.1)</h2>
                 <p className="panel-subtitle">
                   Independent Python <code>secp256k1</code> oracle verifies NUMS <code>H</code>, Pedersen points,{" "}
-                  <strong>all {oracleReport.total_sigma_or_bits_verified} Sigma OR-proof bits</strong>, <code>SHIELD_LEAF_V4</code>, Merkle root, and negative wrap/tamper rejection.
+                  <strong>all {oracleReport.total_sigma_or_bits_verified} Sigma OR-proof bits</strong>, <code>SHIELD_LEAF_V4</code>, raw binary SHA-256 Merkle root (matching Solidity), and negative wrap/tamper rejection.
                 </p>
               </div>
               <span className="badge badge-gold">{oracleReport.oracle_status}</span>
@@ -907,7 +907,8 @@ export default function App() {
             </div>
             <div className="kv-row"><span className="kv-key">Gas (Deploy / DepositBatch / Claim)</span><span className="kv-val">{anvilReport.gasUsed.deployPool} / {anvilReport.gasUsed.depositBatch} / {anvilReport.gasUsed.claimShieldedNote}</span></div>
             <div className="kv-row"><span className="kv-key">BEP-20 Balances (Deposited / Claimed / Remaining)</span><span className="kv-val">{formatMicroToUsdt(BigInt(anvilReport.balancesMicroUsdt.totalDeposited))} / {formatMicroToUsdt(BigInt(anvilReport.balancesMicroUsdt.recipientClaimed))} / {formatMicroToUsdt(BigInt(anvilReport.balancesMicroUsdt.poolRemaining))}</span></div>
-            <div className="kv-row"><span className="kv-key">Attacks Reverted On-Chain</span><span className="kv-val" style={{ color: "var(--emerald)" }}>Front-Run Recipient · Double-Spend · Unauthorized Anchor</span></div>
+            <div className="kv-row"><span className="kv-key">Attacks Reverted On-Chain (6/6)</span><span className="kv-val" style={{ color: "var(--emerald)" }}>Unauthorized Deposit · Cross-Batch Drain · Revoked ASP Root · Front-Run · Double-Spend · Unauthorized Anchor</span></div>
+            <div className="kv-row"><span className="kv-key">On-Chain vs. Off-Chain Boundary</span><span className="kv-val">On-chain: BEP-20 custody, SHA-256 Merkle + active ASP root, per-batch rootBalance cap, nullifiers, ReentrancyGuard &amp; EIP-712 claimAuthority. Off-chain: 64-bit Range Proofs &amp; Schnorr NIZK (no Groth16/RISC0 verifier on-chain yet).</span></div>
             <div className="btn-row" style={{ margin: "12px 0" }}>
               <input className="input mono" style={{ flex: 1, minWidth: 260 }} value={deployTokenAddr} onChange={(e) => setDeployTokenAddr(e.target.value)} aria-label="BEP-20 Token Address" />
               <button type="button" className="primary-btn" onClick={handleDeployContract}>Deploy to Live BSC Testnet (97)</button>
@@ -920,7 +921,7 @@ export default function App() {
 
       <footer className="footer">
         <div>
-          ShieldVault BNB v4.0 · Official @anomaorg/anoma-app-sdk@2.0.1 + @anomaorg/arm-bindings@2.0.0 Rust-WASM · CSPRNG · 64-Bit Range Proofs · 7-Check Signed Audit · Foundry BEP-20 Pool.
+          ShieldVault BNB v4.1 · Official @anomaorg/anoma-app-sdk@2.0.1 + @anomaorg/arm-bindings@2.0.0 Rust-WASM · CSPRNG · 64-Bit Range Proofs · 7-Check Signed Audit · Foundry BEP-20 Pool.
         </div>
         <div>Honest disclosure: Live public BSC Testnet deployment requires funded tBNB wallet; EVM tests run on local Anvil Chain-97 devchain.</div>
       </footer>

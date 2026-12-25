@@ -1,7 +1,7 @@
 /**
  * Local Anvil (Chain ID 97) Real BEP-20 End-to-End Verification Script.
- * Boots D:\Tools\foundry\anvil.exe, deploys MockBEP20USDT + ShieldVaultPool v4.0
- * via viem, executes real deposits, valid EIP-712 claim, and proves 3 hostile
+ * Boots D:\Tools\foundry\anvil.exe, deploys MockBEP20USDT + ShieldVaultPool v4.1
+ * via viem, executes real deposits, valid EIP-712 claim, and proves 6 hostile
  * attacks revert on-chain. Saves verification/anvil-e2e-report.json.
  */
 
@@ -235,7 +235,126 @@ async function main() {
       "Unauthorized anchorAuditReceipt"
     );
 
-    // 10. Check real BEP-20 balances
+    // 10. Attack #4: Unauthorized depositBatch (1 micro-USDT pool-drain exploit) MUST revert
+    await pub.waitForTransactionReceipt({
+      hash: await wallet.writeContract({
+        address: tokenAddr,
+        abi: artifact.mockToken.abi,
+        functionName: "mint",
+        args: [attacker.address, 1n],
+      }),
+    });
+    await pub.waitForTransactionReceipt({
+      hash: await attackerWallet.writeContract({
+        address: tokenAddr,
+        abi: artifact.mockToken.abi,
+        functionName: "approve",
+        args: [poolAddr, 1n],
+      }),
+    });
+    const evilLeaf = sha256(encodePacked(["bytes32", "address"], [note0, attacker.address]));
+    const unauthDepositReverted = await expectTxReverts(
+      () =>
+        attackerWallet.writeContract({
+          address: poolAddr,
+          abi: artifact.abi,
+          functionName: "depositBatch",
+          args: [[evilLeaf], evilLeaf, balProofHash, rangeProofHash, armRoot, 1n],
+        }),
+      "Unauthorized depositBatch"
+    );
+
+    // 11. Attack #5: Cross-batch rootBalance drain MUST revert
+    const batch2Amt = 1_000n;
+    await pub.waitForTransactionReceipt({
+      hash: await wallet.writeContract({
+        address: tokenAddr,
+        abi: artifact.mockToken.abi,
+        functionName: "mint",
+        args: [operator.address, batch2Amt],
+      }),
+    });
+    await pub.waitForTransactionReceipt({
+      hash: await wallet.writeContract({
+        address: tokenAddr,
+        abi: artifact.mockToken.abi,
+        functionName: "approve",
+        args: [poolAddr, batch2Amt],
+      }),
+    });
+    const noteB = `0x${crypto.createHash("sha256").update("anvil-note-b").digest("hex")}`;
+    const nfB = `0x${crypto.createHash("sha256").update("anvil-nf-b").digest("hex")}`;
+    const leafB = sha256(encodePacked(["bytes32", "address"], [noteB, auth0.address]));
+    const dep2Rec = await pub.waitForTransactionReceipt({
+      hash: await wallet.writeContract({
+        address: poolAddr,
+        abi: artifact.abi,
+        functionName: "depositBatch",
+        args: [[leafB], leafB, balProofHash, rangeProofHash, armRoot, batch2Amt],
+      }),
+    });
+    if (dep2Rec.status !== "success") throw new Error("Batch 2 deposit failed!");
+    const overClaimSig = await auth0.signTypedData({
+      domain,
+      types,
+      primaryType: "ClaimNote",
+      message: {
+        noteCommitment: noteB,
+        nullifier: nfB,
+        recipient: RECIPIENT_ADDR,
+        amount: 2_000n,
+        rootUsed: leafB,
+        assocRootUsed: leafB,
+      },
+    });
+    const overSig = splitSig(overClaimSig);
+    const crossBatchDrainReverted = await expectTxReverts(
+      () =>
+        wallet.writeContract({
+          address: poolAddr,
+          abi: artifact.abi,
+          functionName: "claimShieldedNote",
+          args: [noteB, nfB, auth0.address, RECIPIENT_ADDR, 2_000n, leafB, [], 0n, leafB, [], 0n, overSig.v, overSig.r, overSig.s],
+        }),
+      "Cross-batch rootBalance drain"
+    );
+
+    // 12. Attack #6: Revoked pre-sanction association root replay MUST revert
+    const updRec = await pub.waitForTransactionReceipt({
+      hash: await wallet.writeContract({
+        address: poolAddr,
+        abi: artifact.abi,
+        functionName: "updateAssociationSetRoot",
+        args: [leaf1, "ASP-POST-SANCTION"],
+      }),
+    });
+    if (updRec.status !== "success") throw new Error("ASP root update failed!");
+    const staleSig = await auth0.signTypedData({
+      domain,
+      types,
+      primaryType: "ClaimNote",
+      message: {
+        noteCommitment: noteB,
+        nullifier: nfB,
+        recipient: RECIPIENT_ADDR,
+        amount: 500n,
+        rootUsed: leafB,
+        assocRootUsed: leafB,
+      },
+    });
+    const staleS = splitSig(staleSig);
+    const revokedAssocRootReverted = await expectTxReverts(
+      () =>
+        wallet.writeContract({
+          address: poolAddr,
+          abi: artifact.abi,
+          functionName: "claimShieldedNote",
+          args: [noteB, nfB, auth0.address, RECIPIENT_ADDR, 500n, leafB, [], 0n, leafB, [], 0n, staleS.v, staleS.r, staleS.s],
+        }),
+      "Revoked association root replay"
+    );
+
+    // 13. Check real BEP-20 balances
     const poolBal = await pub.readContract({
       address: tokenAddr,
       abi: artifact.mockToken.abi,
@@ -248,8 +367,9 @@ async function main() {
       functionName: "balanceOf",
       args: [RECIPIENT_ADDR],
     });
-    if (poolBal !== totalDeposit - claimAmt || recBal !== claimAmt) {
-      throw new Error(`Unexpected balances: pool=${poolBal} recipient=${recBal}`);
+    const expectedPoolBal = totalDeposit + batch2Amt - claimAmt;
+    if (poolBal !== expectedPoolBal || recBal !== claimAmt) {
+      throw new Error(`Unexpected balances: pool=${poolBal} expected=${expectedPoolBal} recipient=${recBal}`);
     }
 
     const report = {
@@ -266,7 +386,7 @@ async function main() {
         claimShieldedNote: claimRec.gasUsed.toString(),
       },
       balancesMicroUsdt: {
-        totalDeposited: totalDeposit.toString(),
+        totalDeposited: (totalDeposit + batch2Amt).toString(),
         recipientClaimed: recBal.toString(),
         poolRemaining: poolBal.toString(),
       },
@@ -276,6 +396,9 @@ async function main() {
         frontRunRecipientReverted: frontRunReverted,
         doubleSpendReplayReverted: doubleSpendReverted,
         unauthorizedAnchorReverted: unauthAnchorReverted,
+        unauthorizedDepositReverted: unauthDepositReverted,
+        crossBatchDrainReverted: crossBatchDrainReverted,
+        revokedAssocRootReverted: revokedAssocRootReverted,
       },
       merkleRoot: onchainRoot,
     };
