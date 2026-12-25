@@ -56,7 +56,7 @@ if (!pool.evm.bytecode.object || pool.evm.bytecode.object.length < 200) {
 
 const artifact = {
   contractName: "ShieldVaultPool",
-  version: "4.0.0",
+  version: "4.2.0",
   compilerVersion: solc.version(),
   optimizer: { enabled: true, runs: 200, viaIR: true, evmVersion: "paris" },
   errorsCount: 0,

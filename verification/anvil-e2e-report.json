@@ -7,9 +7,9 @@
     "shieldVaultPool": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512"
   },
   "gasUsed": {
-    "deployPool": "1258148",
-    "depositBatch": "352579",
-    "claimShieldedNote": "131642"
+    "deployPool": "1332421",
+    "depositBatch": "374731",
+    "claimShieldedNote": "155103"
   },
   "balancesMicroUsdt": {
     "totalDeposited": "15000001000",
@@ -19,6 +19,10 @@
   "checks": {
     "onchainMerkleRootMatched": true,
     "realBEP20CustodyMoved": true,
+    "multiBatchPriorClaimSucceeded": true,
+    "overClaimAmountReverted": true,
+    "arbitraryNullifierReverted": true,
+    "spentLeafDifferentNfReverted": true,
     "frontRunRecipientReverted": true,
     "doubleSpendReplayReverted": true,
     "unauthorizedAnchorReverted": true,
@@ -26,5 +30,5 @@
     "crossBatchDrainReverted": true,
     "revokedAssocRootReverted": true
   },
-  "merkleRoot": "0x113b12f0db6953816f161196f18f0614b51a6b4b469b071c59f33209b5fbdad8"
+  "merkleRoot": "0xf121cdd7c7cb22a81e06d4e0426ea2048a87f21567f1b04ad19fd3ba7efd779d"
 }

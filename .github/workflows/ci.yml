@@ -1,4 +1,4 @@
-name: ShieldVault BNB v4.1 CI
+name: ShieldVault BNB v4.2 CI
 
 on:
   push:
@@ -36,6 +36,9 @@ jobs:
         run: |
           npm run typecheck
           npm test
+
+      - name: Foundry Audit Regression Tests (Attack 1-3 Must Revert / Preserve)
+        run: forge test --match-contract AuditTest -vv
 
       - name: Foundry Solidity Unit + Fuzz Tests
         run: forge test --fuzz-runs 2000 -vv

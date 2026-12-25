@@ -1,0 +1,173 @@
+{
+  "probedAtIso": "2026-12-25T08:28:03.713Z",
+  "backendUrl": "https://pay.v2.prod.heliax.app",
+  "indexerUrl": "https://galileo.v2.prod.heliax.app",
+  "backendHealth": {
+    "status": 200,
+    "body": {
+      "status": "ok",
+      "version": "2.8.1",
+      "commit": "8024fae",
+      "service": "backend",
+      "api_version": "v2",
+      "transactions_enabled": true
+    }
+  },
+  "configurations": {
+    "status": 200,
+    "totalChains": 5,
+    "chainIds": [
+      1,
+      8453,
+      42161,
+      56,
+      143
+    ],
+    "chains": [
+      "ethereum",
+      "base",
+      "arbitrum",
+      "bsc",
+      "monad"
+    ],
+    "testnetCount": 0
+  },
+  "bscMainnet": {
+    "chainId": 56,
+    "enabled": true,
+    "testnet": false,
+    "protocolAdapterAddress": "0x96F77C57a9fD3C3bD9fa249dEd3D81335BFD053b",
+    "forwarderAddress": "0x4902fdf89caa9f5957892367fe6ef2fa65daa607",
+    "genericCallForwarderAddress": "0xd6809e7fee86a353986ddda268d081559b722bcc",
+    "transferLogicVerifyingKey": "bcab4a348e091a47923a602d09d79077ff8a31f227355c9acdf628b6900db9f3",
+    "usdtAddress": "0x55d398326f99059ff775485246999027b3197955",
+    "usdtDecimals": 18,
+    "tokenCount": 35
+  },
+  "usdtPrice": {
+    "status": 200,
+    "body": {
+      "prices": [
+        {
+          "network": "bsc",
+          "address": "0x55d398326f99059fF775485246999027B3197955",
+          "usdPrice": 0.99934,
+          "lastUpdatedAt": "2026-12-25T08:26:18.311Z"
+        }
+      ]
+    }
+  },
+  "ephemeralPayAddressPrefix": "3XNZtJsem9ZR...(184 chars)",
+  "estimateFee": {
+    "status": 422,
+    "feeFieldUsed": "fee_token",
+    "body": {
+      "message": "error processing request"
+    }
+  },
+  "estimateDuration": {
+    "status": 422,
+    "body": {
+      "message": "error processing request"
+    }
+  },
+  "galileo": {
+    "healthStatus": 200,
+    "healthBody": {
+      "status": "ok",
+      "version": "2.1.0",
+      "service": "galileo",
+      "commit": "1ab5559",
+      "indexed_chains": [
+        {
+          "chain_id": 1,
+          "last_block": 26693624
+        },
+        {
+          "chain_id": 8453,
+          "last_block": 72557572
+        },
+        {
+          "chain_id": 42161,
+          "last_block": 526021270
+        },
+        {
+          "chain_id": 143,
+          "last_block": 129253463
+        },
+        {
+          "chain_id": 56,
+          "last_block": 141323667
+        }
+      ],
+      "git_commit": "1ab555923d40eefce27746742ecd6bbdca1ac5b8",
+      "indexing_progress": [
+        {
+          "chain_id": 143,
+          "block_height": 133825376,
+          "latest_processed_block": 133825376
+        },
+        {
+          "chain_id": 8453,
+          "block_height": 74984527,
+          "latest_processed_block": 74984527
+        },
+        {
+          "chain_id": 42161,
+          "block_height": 536531540,
+          "latest_processed_block": 536531540
+        },
+        {
+          "chain_id": 1,
+          "block_height": 26706186,
+          "latest_processed_block": 26706186
+        },
+        {
+          "chain_id": 56,
+          "block_height": 141376504,
+          "latest_processed_block": 141376504
+        }
+      ],
+      "api_version": "v2"
+    },
+    "addKeyStatus": 200,
+    "addKeyBody": {
+      "status": "ok"
+    },
+    "syncStatus": 200,
+    "syncBody": [
+      {
+        "synced": false,
+        "delay": 26693624,
+        "chain_id": 1
+      },
+      {
+        "synced": false,
+        "delay": 141323667,
+        "chain_id": 56
+      },
+      {
+        "synced": false,
+        "delay": 129253463,
+        "chain_id": 143
+      },
+      {
+        "synced": false,
+        "delay": 72557572,
+        "chain_id": 8453
+      },
+      {
+        "synced": false,
+        "delay": 526021270,
+        "chain_id": 42161
+      }
+    ],
+    "tagsStatus": 200,
+    "tagsBody": {
+      "resources": []
+    },
+    "nullifyingStatus": 200,
+    "nullifyingBody": []
+  },
+  "realTransferBlocker": "pay.v2.prod.heliax.app exposes 0 testnets (testnet: false across all 5 chains: ethereum, base, arbitrum, bsc, monad). BSC Testnet (chainId 97) has 0 bytecode at ProtocolAdapter/ERC20Forwarder/GenericCallForwarder. Broadcasting 1 real POST /transactions/bsc transfer requires a funded BSC Mainnet (chainId 56) wallet with real BNB gas + USDT/USDC + user Permit2 EIP-712 signature."
+}

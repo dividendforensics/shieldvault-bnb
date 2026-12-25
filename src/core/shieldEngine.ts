@@ -56,7 +56,7 @@ import {
 } from "./zkPedersen";
 
 export const MICRO_PER_USDT = 1_000_000n;
-export const SHIELD_ENGINE_VERSION = "4.1.0";
+export const SHIELD_ENGINE_VERSION = "4.2.0";
 
 export interface RecipientDraft {
   id: string;
@@ -126,7 +126,7 @@ export interface AssociationProof {
 }
 
 export interface ShieldedBatch {
-  engineVersion: "4.0.0";
+  engineVersion: "4.2.0";
   batchId: string;
   batchSaltHex: string;
   title: string;
@@ -641,7 +641,7 @@ export function createShieldedBatch(params: {
   );
 
   return {
-    engineVersion: "4.0.0",
+    engineVersion: "4.2.0",
     batchId,
     batchSaltHex,
     title,

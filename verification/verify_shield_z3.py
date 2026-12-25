@@ -185,7 +185,7 @@ def prove_t6_leaf_binding_unforgeability():
         "formula": "auditor_accepts && forged_amount_or_commitment => FALSE",
         "solver_verdict": "UNSAT",
         "result": "UNSAT (PROVED)",
-        "detail": "Abstract protocol model confirms v4.0 full-batch leaf recomputation blocks swapped-commitment forgeries.",
+        "detail": "Abstract protocol model confirms full-batch leaf recomputation blocks swapped-commitment forgeries.",
     }
 
 
@@ -201,7 +201,7 @@ def main():
     unsat_count = sum(1 for t in theorems if t["solver_verdict"] == "UNSAT")
     sat_count = sum(1 for t in theorems if t["solver_verdict"] == "SAT")
     report = {
-        "project": "ShieldVault BNB v4.0",
+        "project": "ShieldVault BNB v4.2",
         "solver": "Z3 SMT Solver (BitVec264 exact mod-N + QF_BV + QF_BOOL)",
         "theorems_total": len(theorems),
         "unsat_safety_proofs": unsat_count,

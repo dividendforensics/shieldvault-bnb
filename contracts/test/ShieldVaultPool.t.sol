@@ -95,6 +95,14 @@ contract ShieldVaultPoolTest {
     bytes32 private rangeProof = sha256("range-proof");
     bytes32 private armRoot = sha256("arm-root");
 
+    uint256 private constant AMT_0 = 8_500_000_000;
+    uint256 private constant AMT_1 = 6_500_000_000;
+
+    function _boundLeaf(bytes32 note, address auth, uint256 amt, bytes32 nf) internal pure returns (bytes32) {
+        bytes32 nfHash = sha256(abi.encodePacked(nf));
+        return sha256(abi.encodePacked(note, auth, amt, nfHash));
+    }
+
     function setUp() public {
         operator = address(this);
         usdt = new MockBEP20USDT();
@@ -122,14 +130,14 @@ contract ShieldVaultPoolTest {
     }
 
     function _depositTwo() internal returns (bytes32 root, bytes32 leaf0, bytes32 leaf1) {
-        leaf0 = sha256(abi.encodePacked(note0, auth0));
-        leaf1 = sha256(abi.encodePacked(note1, auth1));
+        leaf0 = _boundLeaf(note0, auth0, AMT_0, nf0);
+        leaf1 = _boundLeaf(note1, auth1, AMT_1, nf1);
         bytes32[] memory leaves = new bytes32[](2);
         leaves[0] = leaf0;
         leaves[1] = leaf1;
         // Clean association set contains BOTH leaf0 and leaf1
         bytes32 assocRoot = pool.computeMerkleRoot(leaves);
-        root = pool.depositBatch(leaves, assocRoot, balProof, rangeProof, armRoot, 15_000_000_000);
+        root = pool.depositBatch(leaves, assocRoot, balProof, rangeProof, armRoot, AMT_0 + AMT_1);
         require(root == assocRoot, "Root mismatch");
     }
 
@@ -184,8 +192,8 @@ contract ShieldVaultPoolTest {
     }
 
     function testSanctionedNoteBlockedByAssociationSet() public {
-        bytes32 leaf0 = sha256(abi.encodePacked(note0, auth0));
-        bytes32 leaf1 = sha256(abi.encodePacked(note1, auth1));
+        bytes32 leaf0 = _boundLeaf(note0, auth0, AMT_0, nf0);
+        bytes32 leaf1 = _boundLeaf(note1, auth1, AMT_1, nf1);
         bytes32[] memory leaves = new bytes32[](2);
         leaves[0] = leaf0;
         leaves[1] = leaf1;
@@ -193,15 +201,15 @@ contract ShieldVaultPoolTest {
         bytes32[] memory cleanOnly = new bytes32[](1);
         cleanOnly[0] = leaf1;
         bytes32 cleanRoot = pool.computeMerkleRoot(cleanOnly);
-        bytes32 root = pool.depositBatch(leaves, cleanRoot, balProof, rangeProof, armRoot, 15_000_000_000);
+        bytes32 root = pool.depositBatch(leaves, cleanRoot, balProof, rangeProof, armRoot, AMT_0 + AMT_1);
 
         bytes32[] memory merkleProof = new bytes32[](1);
         merkleProof[0] = leaf1;
         bytes32[] memory emptyAssoc = new bytes32[](0);
-        (uint8 v, bytes32 r, bytes32 s) = _signClaim(CLAIM_SK_0, note0, nf0, recipient, 8_500_000_000, root, cleanRoot);
+        (uint8 v, bytes32 r, bytes32 s) = _signClaim(CLAIM_SK_0, note0, nf0, recipient, AMT_0, root, cleanRoot);
 
         vm.expectRevert(ShieldVaultPool.InvalidAssociationProof.selector);
-        pool.claimShieldedNote(note0, nf0, auth0, recipient, 8_500_000_000, root, merkleProof, 0, cleanRoot, emptyAssoc, 0, v, r, s);
+        pool.claimShieldedNote(note0, nf0, auth0, recipient, AMT_0, root, merkleProof, 0, cleanRoot, emptyAssoc, 0, v, r, s);
     }
 
     function testUnauthorizedAnchorAuditReceiptReverts() public {
@@ -233,15 +241,14 @@ contract ShieldVaultPoolTest {
         // Batch A: 15,000 tUSDT
         _depositTwo();
 
-        // Batch B: 1,000 tUSDT with distinct leaf
+        // Batch B: 1,000 tUSDT with distinct leaf (leaf commits to 2,000 tUSDT so Merkle passes, rootBalance[rootB]=1,000 stops it!)
         bytes32 noteB = sha256("note-batch-b");
         bytes32 nfB = sha256("nf-batch-b");
-        bytes32 leafB = sha256(abi.encodePacked(noteB, auth0));
+        bytes32 leafB = _boundLeaf(noteB, auth0, 2_000_000_000, nfB);
         bytes32[] memory leavesB = new bytes32[](1);
         leavesB[0] = leafB;
         bytes32 rootB = pool.depositBatch(leavesB, leafB, balProof, rangeProof, armRoot, 1_000_000_000);
 
-        // Valid EIP-712 signature tries to claim 2,000 tUSDT (> rootBalance[rootB]=1,000, <= poolBalance=16,000)
         bytes32[] memory emptyProof = new bytes32[](0);
         (uint8 v, bytes32 r, bytes32 s) = _signClaim(CLAIM_SK_0, noteB, nfB, recipient, 2_000_000_000, rootB, rootB);
         vm.expectRevert(ShieldVaultPool.InsufficientRootBalance.selector);
@@ -251,15 +258,15 @@ contract ShieldVaultPoolTest {
     function testRevokedAssociationRootReverts() public {
         (bytes32 root, , bytes32 leaf1) = _depositTwo();
 
-        // Operator sanctions leaf0 by publishing a new association root containing ONLY leaf1
-        pool.updateAssociationSetRoot(leaf1, "ASP-POST-SANCTION");
+        // Operator sanctions leaf0 by publishing a new association root for batch root containing ONLY leaf1
+        pool.updateBatchAssociationSetRoot(root, leaf1, "ASP-POST-SANCTION");
 
         bytes32[] memory merkleProof = new bytes32[](1);
         merkleProof[0] = leaf1;
         // Attacker attempts to replay the pre-sanction root as assocRootUsed
-        (uint8 v, bytes32 r, bytes32 s) = _signClaim(CLAIM_SK_0, note0, nf0, recipient, 8_500_000_000, root, root);
+        (uint8 v, bytes32 r, bytes32 s) = _signClaim(CLAIM_SK_0, note0, nf0, recipient, AMT_0, root, root);
         vm.expectRevert(ShieldVaultPool.InvalidAssociationSet.selector);
-        pool.claimShieldedNote(note0, nf0, auth0, recipient, 8_500_000_000, root, merkleProof, 0, root, merkleProof, 0, v, r, s);
+        pool.claimShieldedNote(note0, nf0, auth0, recipient, AMT_0, root, merkleProof, 0, root, merkleProof, 0, v, r, s);
     }
 
     function testReentrancyGuardBlocksCallback() public {
@@ -268,7 +275,7 @@ contract ShieldVaultPoolTest {
         rt.mint(address(this), 10_000_000);
         rt.approve(address(rPool), type(uint256).max);
 
-        bytes32 leaf0 = sha256(abi.encodePacked(note0, auth0));
+        bytes32 leaf0 = _boundLeaf(note0, auth0, 5_000_000, nf0);
         bytes32[] memory leaves = new bytes32[](1);
         leaves[0] = leaf0;
         bytes32 root = rPool.depositBatch(leaves, leaf0, balProof, rangeProof, armRoot, 10_000_000);
@@ -290,7 +297,7 @@ contract ShieldVaultPoolTest {
         uint256 boundedClaim = uint256(claimAmt) % uint256(depositAmt);
         if (boundedClaim == 0) return;
 
-        bytes32 leaf0 = sha256(abi.encodePacked(note0, auth0));
+        bytes32 leaf0 = _boundLeaf(note0, auth0, boundedClaim, nf0);
         bytes32[] memory leaves = new bytes32[](1);
         leaves[0] = leaf0;
 

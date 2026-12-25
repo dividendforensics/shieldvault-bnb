@@ -254,10 +254,11 @@ async def capture_qa_and_video(audio_info):
         body_t4 = await page_qa.inner_text("body")
         body_t4_up = body_t4.upper()
         assert "4 UNSAT SAFETY PROOFS + 2 SAT CONCRETE WITNESSES" in body_t4_up, "Expected honest Z3 status!"
-        assert "CROSS_LANGUAGE_MATCH (TS === PYTHON SECP256K1 V4.1)" in body_t4_up, "Expected v4.1 oracle match!"
+        assert "CROSS_LANGUAGE_MATCH (TS === PYTHON SECP256K1 V4.2)" in body_t4_up, "Expected v4.2 oracle match!"
         assert "320 SIGMA OR BITS" in body_t4_up, "Expected 320 Sigma OR bits!"
         assert "ANVIL E2E: PASS" in body_t4_up, "Expected ANVIL E2E: PASS!"
         assert "NO GROTH16/RISC0 VERIFIER ON-CHAIN YET" in body_t4_up, "Expected explicit off-chain ZK disclosure!"
+        assert "REVEAL RECIPIENT & AMOUNT PUBLICLY" in body_t4_up, "Expected explicit on-chain privacy scope disclosure!"
         await check_geometry(page_qa, "desktop-tab4", geom_desktop)
         if not QA_ONLY:
             await page_qa.evaluate("window.scrollTo(0, 400)")

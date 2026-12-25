@@ -1,5 +1,5 @@
 {
-  "project": "ShieldVault BNB v4.0",
+  "project": "ShieldVault BNB v4.2",
   "solver": "Z3 SMT Solver (BitVec264 exact mod-N + QF_BV + QF_BOOL)",
   "theorems_total": 6,
   "unsat_safety_proofs": 4,
@@ -66,7 +66,7 @@
       "formula": "auditor_accepts && forged_amount_or_commitment => FALSE",
       "solver_verdict": "UNSAT",
       "result": "UNSAT (PROVED)",
-      "detail": "Abstract protocol model confirms v4.0 full-batch leaf recomputation blocks swapped-commitment forgeries."
+      "detail": "Abstract protocol model confirms full-batch leaf recomputation blocks swapped-commitment forgeries."
     }
   ]
 }
